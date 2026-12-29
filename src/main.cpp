@@ -10,6 +10,7 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -60,6 +61,7 @@ QStringList displaySymbols(const QList<xkb_keysym_t> &symbols)
 
 class Editor : public QWidget {
     enum class SaveAction { Install, Primary, Replace };
+    static constexpr int FileMapRole = Qt::UserRole + 1;
 public:
     Editor()
     {
@@ -67,7 +69,11 @@ public:
         auto *root = new QVBoxLayout(this);
         auto *form = new QFormLayout;
         root->addLayout(form);
-        form->addRow("Rozložení", &layoutsBox_);
+        auto *layoutRow = new QHBoxLayout;
+        auto *open = new QPushButton("Otevřít mapu XKB…");
+        layoutRow->addWidget(&layoutsBox_, 1);
+        layoutRow->addWidget(open);
+        form->addRow("Rozložení", layoutRow);
         form->addRow("Klávesa", &keysBox_);
 
         auto *grid = new QGridLayout;
@@ -106,11 +112,9 @@ public:
         edit->addWidget(apply);
         edit->addWidget(preview);
         edit->addWidget(save);
-        auto *install = new QPushButton("Uložit nové rozložení…");
         auto *installRow = new QHBoxLayout;
-        auto *activate = new QPushButton("Uložit a nastavit jako hlavní…");
-        installRow->addWidget(install);
-        installRow->addWidget(activate);
+        installRow->addWidget(&installButton_);
+        installRow->addWidget(&activateButton_);
         installRow->addWidget(&replaceButton_);
         root->addLayout(installRow);
         root->addWidget(&status_);
@@ -134,8 +138,7 @@ public:
         connect(&layoutsBox_, &QComboBox::currentIndexChanged, this, [this](int index) {
             if (index < 0 || index == loadedIndex_)
                 return;
-            if (!changes_.isEmpty() && QMessageBox::question(this, "Rozpracované úpravy",
-                    "Otevřít jiné rozložení a zahodit rozpracované úpravy?") != QMessageBox::Yes) {
+            if (!canDiscardChanges()) {
                 layoutsBox_.setCurrentIndex(loadedIndex_);
                 return;
             }
@@ -149,8 +152,9 @@ public:
         connect(apply, &QPushButton::clicked, this, [this] { editLevel(); });
         connect(&input_, &QLineEdit::returnPressed, this, [this] { editLevel(); });
         connect(preview, &QPushButton::clicked, this, [this] { previewLevel(); });
-        connect(install, &QPushButton::clicked, this, [this] { saveLayout(SaveAction::Install); });
-        connect(activate, &QPushButton::clicked, this, [this] { saveLayout(SaveAction::Primary); });
+        connect(open, &QPushButton::clicked, this, [this] { openMap(); });
+        connect(&installButton_, &QPushButton::clicked, this, [this] { saveLayout(SaveAction::Install); });
+        connect(&activateButton_, &QPushButton::clicked, this, [this] { saveLayout(SaveAction::Primary); });
         connect(&replaceButton_, &QPushButton::clicked, this, [this] { saveLayout(SaveAction::Replace); });
         connect(save, &QPushButton::clicked, this, [this] { exportMap(); });
         connect(clear, &QPushButton::clicked, this, [this] { resetPreview(); });
@@ -216,6 +220,50 @@ private:
         return layout.description + "  [" + id + "]";
     }
 
+    bool canDiscardChanges()
+    {
+        return changes_.isEmpty() || QMessageBox::question(this, "Rozpracované úpravy",
+            "Otevřít jiné rozložení a zahodit rozpracované úpravy?",
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+    }
+
+    void openMap()
+    {
+        const auto path = QFileDialog::getOpenFileName(this, "Otevřít mapu XKB", {}, "Mapa XKB (*.xkb)");
+        if (path.isEmpty())
+            return;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            QMessageBox::warning(this, "Otevření mapy XKB", file.errorString());
+            return;
+        }
+        const auto text = file.readAll();
+        KeyboardMap candidate;
+        if (file.error() != QFileDevice::NoError || !candidate.loadFile(text)) {
+            QMessageBox::warning(this, "Otevření mapy XKB",
+                                 "Soubor musí obsahovat úplnou mapu XKB s jedním rozložením.");
+            return;
+        }
+        if (!canDiscardChanges())
+            return;
+
+        int index = 0;
+        while (index < layoutsBox_.count() && !layoutsBox_.itemData(index, FileMapRole).isValid())
+            ++index;
+        const auto name = QFileInfo(path).fileName();
+        {
+            const QSignalBlocker blocker(&layoutsBox_);
+            if (index == layoutsBox_.count()) {
+                layouts_.append(Layout{});
+                layoutsBox_.addItem(name);
+            }
+            layoutsBox_.setItemText(index, name);
+            layoutsBox_.setItemData(index, text, FileMapRole);
+            layoutsBox_.setCurrentIndex(index);
+        }
+        load(index);
+    }
+
     void load(int index)
     {
         keysBox_.clear();
@@ -223,8 +271,13 @@ private:
         edited_.reset();
         resetPreview();
         loadedIndex_ = index;
-        ready_ = index >= 0 && map_.load(layouts_.at(index), model_, options_);
-        replaceButton_.setEnabled(ready_ && layoutsBox_.itemData(index).isValid());
+        const auto fileMap = layoutsBox_.itemData(index, FileMapRole);
+        ready_ = index >= 0 && (fileMap.isValid() ? map_.loadFile(fileMap.toByteArray())
+                                                 : map_.load(layouts_.at(index), model_, options_));
+        const bool canInstall = ready_ && !fileMap.isValid();
+        installButton_.setEnabled(canInstall);
+        activateButton_.setEnabled(canInstall);
+        replaceButton_.setEnabled(canInstall && layoutsBox_.itemData(index).isValid());
         if (!ready_) {
             status_.setText("Rozložení XKB se nepodařilo načíst.");
             refreshKeys();
@@ -353,7 +406,7 @@ private:
 
     void saveLayout(SaveAction action)
     {
-        if (!currentMap())
+        if (!currentMap() || layoutsBox_.itemData(loadedIndex_, FileMapRole).isValid())
             return;
         const auto base = layouts_.at(loadedIndex_);
         const bool replacing = action == SaveAction::Replace;
@@ -446,6 +499,8 @@ private:
     QString model_;
     QMap<QByteArray, QPushButton *> buttons_;
     QComboBox layoutsBox_;
+    QPushButton installButton_{"Uložit nové rozložení…"};
+    QPushButton activateButton_{"Uložit a nastavit jako hlavní…"};
     QPushButton replaceButton_{"Nahradit vybrané rozložení v KDE…"};
     QComboBox keysBox_;
     QTableWidget table_;

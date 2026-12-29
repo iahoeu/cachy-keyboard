@@ -131,6 +131,7 @@ KeyboardMap::KeyboardMap()
 
 bool KeyboardMap::load(const Layout &layout, const QString &model, const QString &options)
 {
+    importedSource_.clear();
     context_.reset(xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES));
     if (!context_)
         return false;
@@ -158,14 +159,39 @@ bool KeyboardMap::load(const Layout &layout, const QString &model, const QString
     return bool(base_);
 }
 
+bool KeyboardMap::loadFile(const QByteArray &text)
+{
+    const std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> parser(
+        xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES), xkb_context_unref);
+    if (!parser)
+        return false;
+    KeymapPtr candidate(xkb_keymap_new_from_buffer(parser.get(), text.constData(), text.size(),
+                                                  XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS));
+    if (!candidate || xkb_keymap_num_layouts(candidate.get()) != 1)
+        return false;
+    const std::unique_ptr<char, decltype(&std::free)> canonical(
+        xkb_keymap_get_as_string(candidate.get(), XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
+    if (!canonical)
+        return false;
+    importedSource_ = QByteArray(canonical.get());
+    base_ = std::move(candidate);
+    return true;
+}
+
 QByteArray KeyboardMap::symbolsSource(const Changes &changes, const QByteArray &preamble) const
+{
+    const auto edits = symbolEdits(changes);
+    return edits.isNull() ? QByteArray() : "default xkb_symbols \"edit\" {\n" + preamble + edits + "};\n";
+}
+
+QByteArray KeyboardMap::symbolEdits(const Changes &changes) const
 {
     const std::unique_ptr<char, decltype(&std::free)> baseText(
         xkb_keymap_get_as_string(base_.get(), XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
     if (!baseText)
         return {};
     const auto serialized = QString::fromUtf8(baseText.get());
-    QByteArray source = "default xkb_symbols \"edit\" {\n" + preamble;
+    QByteArray source("");
     for (auto item = changes.cbegin(); item != changes.cend(); ++item) {
         source += "    override key <" + item.key() + "> { ";
         const QRegularExpression explicitType(
@@ -190,18 +216,30 @@ QByteArray KeyboardMap::symbolsSource(const Changes &changes, const QByteArray &
         }
         source += levels.join(", ") + "] };\n";
     }
-    source += "};\n";
     return source;
 }
 
 KeymapPtr KeyboardMap::compile(const Changes &changes) const
 {
+    if (changes.isEmpty() && !importedSource_.isEmpty())
+        return KeymapPtr(xkb_keymap_ref(base_.get()));
+
     QByteArray symbols = symbols_;
+    QByteArray text;
     QTemporaryDir directory;
     std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> isolated(nullptr, xkb_context_unref);
     auto *compiler = context_.get();
 
-    if (!changes.isEmpty()) {
+    if (!importedSource_.isEmpty()) {
+        text = importedSource_;
+        // The serialized keymap has one top-level symbols block with an unindented closing brace.
+        const auto start = text.indexOf("\nxkb_symbols ");
+        const auto end = start < 0 ? -1 : text.indexOf("\n};", start);
+        const auto edits = symbolEdits(changes);
+        if (end < 0 || edits.isNull())
+            return {};
+        text.insert(end + 1, edits);
+    } else if (!changes.isEmpty()) {
         if (!directory.isValid() || !QDir(directory.path()).mkdir("symbols"))
             return {};
         QFile overlay(directory.filePath("symbols/cachy_keyboard_editor"));
@@ -223,11 +261,13 @@ KeymapPtr KeyboardMap::compile(const Changes &changes) const
         symbols += "+cachy_keyboard_editor(edit)";
     }
 
-    const QByteArray text = "xkb_keymap {"
-        "xkb_keycodes { include \"" + keycodes_ + "\" };"
-        "xkb_types { include \"" + types_ + "\" };"
-        "xkb_compat { include \"" + compatibility_ + "\" };"
-        "xkb_symbols { include \"" + symbols + "\" }; };";
+    if (text.isEmpty()) {
+        text = "xkb_keymap {"
+            "xkb_keycodes { include \"" + keycodes_ + "\" };"
+            "xkb_types { include \"" + types_ + "\" };"
+            "xkb_compat { include \"" + compatibility_ + "\" };"
+            "xkb_symbols { include \"" + symbols + "\" }; };";
+    }
     KeymapPtr result(xkb_keymap_new_from_buffer(compiler, text.constData(), text.size(),
                                                 XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS));
     if (!result)

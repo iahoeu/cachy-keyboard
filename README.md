@@ -71,4 +71,7 @@ KDE na kopii přepne pro zkoušku s 15sekundovým potvrzením. Pokud jsi před
 zkouškou používal jiné rozložení, po potvrzení se k němu vrátí. Původní
 mapa zůstane v katalogu XKB.
 
-Otevření exportované mapy v editoru je naplánované v dalších milnících.
+**Otevřít mapu XKB** načte dříve exportovaný soubor `.xkb`, pokud obsahuje
+úplnou mapu s jedním rozložením. Načtenou mapu můžeš upravit, vyzkoušet
+a znovu exportovat. Uložení do katalogu a aktivace v KDE jsou dostupné u map
+načtených z katalogu XKB.

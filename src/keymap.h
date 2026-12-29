@@ -36,12 +36,15 @@ public:
 
     KeyboardMap();
     bool load(const Layout &layout, const QString &model, const QString &options);
+    bool loadFile(const QByteArray &text);
     xkb_context *context() const { return context_.get(); }
     xkb_keymap *base() const { return base_.get(); }
     KeymapPtr compile(const Changes &changes) const;
     QByteArray symbolsSource(const Changes &changes, const QByteArray &preamble) const;
 
 private:
+    QByteArray symbolEdits(const Changes &changes) const;
+    QByteArray importedSource_;
     std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> context_;
     KeymapPtr base_;
     QByteArray keycodes_;

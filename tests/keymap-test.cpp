@@ -67,5 +67,36 @@ int main()
     CHECK(std::any_of(catalog.begin(), catalog.end(), [&saved](const Layout &item) {
         return item.name == saved.name && item.description == saved.description;
     }));
+    const auto serialize = [](xkb_keymap *keymap) {
+        const std::unique_ptr<char, decltype(&std::free)> text(
+            xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
+        return QByteArray(text.get());
+    };
+    KeyboardMap imported;
+    CHECK(imported.loadFile(serialize(edited.get())));
+    CHECK(keyLevels(imported.base(), "AE02") == result);
+    auto importedLevels = result;
+    CHECK(parseSymbols("dead_grave", importedLevels[3].symbols));
+    const auto modifiedImport = imported.compile({{"AE02", importedLevels}});
+    CHECK(modifiedImport);
+    CHECK(keyLevels(modifiedImport.get(), "AE02") == importedLevels);
+    CHECK(keyLevels(modifiedImport.get(), "AE03") == keyLevels(edited.get(), "AE03"));
+    CHECK(imported.loadFile(serialize(modifiedImport.get())));
+    CHECK(!imported.loadFile("invalid keymap"));
+    CHECK(keyLevels(imported.base(), "AE02") == importedLevels);
+    CHECK(imported.load({"us", {}, {}}, "pc105", {}));
+    CHECK(keyLevels(imported.base(), "AC01")[0].symbols == QList<xkb_keysym_t>{XKB_KEY_a});
+    CHECK(imported.loadFile(serialize(imported.base())));
+    auto importedLetters = keyLevels(imported.base(), "AC01");
+    const auto letterModifiers = importedLetters[1].modifiers;
+    CHECK(letterModifiers.contains("Lock"));
+    CHECK(parseSymbols("★", importedLetters[0].symbols));
+    const auto modifiedLetters = imported.compile({{"AC01", importedLetters}});
+    CHECK(modifiedLetters);
+    CHECK(keyLevels(modifiedLetters.get(), "AC01") == importedLetters);
+    CHECK(keyLevels(modifiedLetters.get(), "AC01")[1].modifiers == letterModifiers);
+    CHECK(map.load({"us,cz", {}, {}}, "pc105", {}));
+    CHECK(xkb_keymap_num_layouts(map.base()) == 2);
+    CHECK(!imported.loadFile(serialize(map.base())));
     return EXIT_SUCCESS;
 }

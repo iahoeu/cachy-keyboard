@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(CachyKeyboard VERSION 0.1.0 LANGUAGES CXX)
+project(CachyKeyboard VERSION 0.1.1 LANGUAGES CXX)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets DBus Xml)
 find_package(KF6Config REQUIRED)
@@ -16,6 +16,9 @@ target_link_libraries(cachy-plasma PUBLIC cachy-keymap Qt6::DBus KF6::ConfigCore
 add_executable(cachy-keyboard src/main.cpp)
 target_link_libraries(cachy-keyboard PRIVATE cachy-plasma Qt6::Widgets)
 install(TARGETS cachy-keyboard RUNTIME DESTINATION bin)
+install(FILES packaging/cachy-keyboard.desktop DESTINATION share/applications)
+install(FILES packaging/cachy-keyboard.png DESTINATION share/icons/hicolor/256x256/apps)
+install(FILES LICENSE DESTINATION share/licenses/cachy-keyboard)
 
 include(CTest)
 if(BUILD_TESTING)

@@ -1,0 +1,23 @@
+pkgname=cachy-keyboard
+pkgver=0.1.1
+pkgrel=1
+pkgdesc='Graphical XKB keyboard layout editor for KDE Plasma on Wayland'
+arch=('x86_64')
+url='https://github.com/iahoeu/cachy-keyboard'
+license=('MIT')
+depends=('qt6-base' 'qt6-wayland' 'kconfig' 'libxkbcommon' 'xkeyboard-config')
+makedepends=('cmake' 'pkgconf')
+
+build() {
+    cmake -S "$startdir/.." -B "$srcdir/build" \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build "$srcdir/build" --parallel
+}
+
+check() {
+    ctest --test-dir "$srcdir/build" --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}

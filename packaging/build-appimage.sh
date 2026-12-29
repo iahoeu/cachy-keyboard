@@ -25,7 +25,5 @@ cmake --install "$build_dir" --prefix "$app_dir/usr"
 install -m 755 "$source_dir/packaging/AppRun" "$app_dir/AppRun"
 install -m 644 "$source_dir/packaging/cachy-keyboard.desktop" "$app_dir"
 install -m 644 "$source_dir/packaging/cachy-keyboard.png" "$app_dir"
-install -Dm644 "$source_dir/packaging/cachy-keyboard.png" \
-    "$app_dir/usr/share/icons/hicolor/256x256/apps/cachy-keyboard.png"
 
 ARCH=x86_64 "$appimagetool" "$app_dir" "$build_dir/CachyKeyboard-x86_64.AppImage"

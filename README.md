@@ -7,15 +7,31 @@ První verze zobrazuje rozložení z katalogu XKB a z nastavení Plasmy, upravuj
 existující úrovně kláves a umí vyzkoušet mrtvé klávesy. [Plán](docs/plan.md)
 popisuje další kroky včetně aktivace rozložení v KDE a distribuce AppImage.
 
+## Instalace na CachyOS
+
+Stáhni balíček `cachy-keyboard-0.1.1-1-x86_64.pkg.tar.zst` ze stránky
+[vydání na GitHubu](https://github.com/iahoeu/cachy-keyboard/releases).
+Nainstaluješ ho přes `pacman`, který použije systémové knihovny Qt, KDE a XKB.
+
+```sh
+sudo pacman -U ./cachy-keyboard-0.1.1-1-x86_64.pkg.tar.zst
+```
+
+Potom spusť **Cachy Keyboard** z nabídky aplikací nebo příkazem
+`cachy-keyboard`. Balíček je sestavený pro x86_64 a aktuální CachyOS.
+Vlastní sestavení balíčku spustíš příkazem `makepkg` v adresáři `packaging`
+tohoto repozitáře. Pokud je checkout na svazku Windows, sestavuj na linuxovém
+souborovém systému.
+
 ## Sestavení
 
 Potřebuješ kompilátor C++20, CMake, pkg-config, Qt 6, libxkbcommon 1.9+
 s libxkbregistry, data xkeyboard-config a KDE Frameworks 6 KConfig. Pro spuštění na Waylandu potřebuješ
 plugin Qt Wayland.
 
-## Spuštění AppImage
+## AppImage z Gitea
 
-Na CachyOS s Plasma Wayland zkopíruj `CachyKeyboard-x86_64.AppImage` do složky
+Pro vydání v soukromém repozitáři Gitea zkopíruj `CachyKeyboard-x86_64.AppImage` do složky
 na linuxovém souborovém systému. Pak ho označ jako spustitelný a otevři.
 
 ```sh
@@ -118,3 +134,8 @@ mapa zůstane v katalogu XKB.
 úplnou mapu s jedním rozložením. Načtenou mapu můžeš upravit, vyzkoušet
 a znovu exportovat. Uložení do katalogu a aktivace v KDE jsou dostupné u map
 načtených z katalogu XKB.
+
+## Licence
+
+Vlastní kód Cachy Keyboard je pod [licencí MIT](LICENSE). Systémové
+knihovny se řídí vlastními licencemi.

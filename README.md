@@ -29,19 +29,28 @@ Potřebuješ kompilátor C++20, CMake, pkg-config, Qt 6, libxkbcommon 1.9+
 s libxkbregistry, data xkeyboard-config a KDE Frameworks 6 KConfig. Pro spuštění na Waylandu potřebuješ
 plugin Qt Wayland.
 
-## AppImage z Gitea
+## AppImage
 
-Pro vydání v soukromém repozitáři Gitea zkopíruj `CachyKeyboard-x86_64.AppImage` do složky
-na linuxovém souborovém systému. Pak ho označ jako spustitelný a otevři.
+Ve veřejném [vydání na GitHubu](https://github.com/iahoeu/cachy-keyboard/releases)
+je `CachyKeyboard-0.1.1-x86_64.AppImage`, který používá systémové knihovny
+(`qt6-base`, `qt6-wayland`, `kconfig`, `libxkbcommon`, `xkeyboard-config`,
+`squashfuse`, `fuse2`). Zkopíruj soubor do složky na linuxovém souborovém
+systému, označ ho jako spustitelný a otevři.
 
 ```sh
-chmod +x CachyKeyboard-x86_64.AppImage
-./CachyKeyboard-x86_64.AppImage
+chmod +x CachyKeyboard-0.1.1-x86_64.AppImage
+./CachyKeyboard-0.1.1-x86_64.AppImage
 ```
 
-Pro vlastní sestavení balíčku na x86_64 použij spustitelný
-[appimagetool](https://github.com/AppImage/appimagetool/releases) a samostatný
-adresář na linuxovém souborovém systému.
+Vlastní sestavení varianty se systémovými knihovnami na x86_64 (vyžaduje
+`squashfuse` a `fuse2`):
+
+```sh
+bash packaging/build-appimage.sh /cesta/k/appimagetool /tmp/cachy-keyboard-appimage-build --system-libraries
+```
+
+Pro vydání s přibalenými knihovnami Qt v soukromém repozitáři Gitea spusť
+skript bez `--system-libraries`:
 
 ```sh
 bash packaging/build-appimage.sh /cesta/k/appimagetool /tmp/cachy-keyboard-appimage-build

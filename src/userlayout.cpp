@@ -76,9 +76,60 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
     layout.appendChild(config);
     list.appendChild(layout);
 
+    const auto definitions = map.typeDefinitions(changes);
+    const auto rulesPath = root.filePath("rules/evdev");
+    const auto typesPath = root.filePath("types/cachy_keyboard_types");
+    QByteArray oldRules;
+    QByteArray oldTypes;
+    const auto readExisting = [](const QString &path, QByteArray &contents) {
+        QFile file(path);
+        if (!file.exists())
+            return true;
+        if (!file.open(QIODevice::ReadOnly))
+            return false;
+        contents = file.readAll();
+        return file.error() == QFileDevice::NoError;
+    };
+    bool wroteTypes = false;
+    bool wroteRules = false;
+    const auto rollbackTypes = [&] {
+        const auto restore = [](const QString &path, const QByteArray &contents) {
+            return contents.isNull() ? QFile::remove(path) : writeFile(path, contents);
+        };
+        bool restored = true;
+        if (wroteRules)
+            restored = restore(rulesPath, oldRules);
+        if (wroteTypes)
+            restored = restore(typesPath, oldTypes) && restored;
+        return restored;
+    };
+    const auto saveFailure = [&](const QString &reason) {
+        return rollbackTypes() ? reason : reason + QStringLiteral(" Původní pravidla XKB se nepodařilo obnovit.");
+    };
+    if (!definitions.isEmpty()) {
+        if (!root.mkpath("types") || !readExisting(rulesPath, oldRules) || !readExisting(typesPath, oldTypes))
+            return QStringLiteral("Uživatelská pravidla XKB nelze načíst.");
+        const QByteArray prefix = "default xkb_types \"cachy_keyboard\" {\n";
+        if (!oldTypes.isNull() && (!oldTypes.startsWith(prefix) || !oldTypes.endsWith("};\n")))
+            return QStringLiteral("Soubor vlastních typů XKB má neznámý formát.");
+        const auto types = oldTypes.isNull() ? prefix : oldTypes.chopped(3);
+        if (!types.contains(definitions)) {
+            wroteTypes = writeFile(typesPath, types + definitions + "};\n");
+            if (!wroteTypes)
+                return QStringLiteral("Vlastní typy XKB nelze uložit.");
+        }
+        const QByteArray rule = "! model = types\n  * = +cachy_keyboard_types\n";
+        if (!oldRules.contains(rule)) {
+            const QByteArray rules = oldRules.isNull() ? QByteArray("! include %S/evdev\n") : oldRules;
+            wroteRules = writeFile(rulesPath, rules + "\n" + rule);
+            if (!wroteRules)
+                return saveFailure(QStringLiteral("Uživatelská pravidla XKB nelze uložit."));
+        }
+    }
+
     const auto symbolsPath = root.filePath("symbols/" + id);
     if (!writeFile(symbolsPath, source))
-        return QStringLiteral("Soubor symbolů XKB nelze uložit.");
+        return saveFailure(QStringLiteral("Soubor symbolů XKB nelze uložit."));
 
     KeyboardMap check;
     const auto expected = changes.isEmpty() ? KeymapPtr(xkb_keymap_ref(map.base())) : map.compile(changes);
@@ -98,11 +149,11 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
     };
     if (!matches()) {
         QFile::remove(symbolsPath);
-        return QStringLiteral("Uložená mapa neodpovídá náhledu XKB.");
+        return saveFailure(QStringLiteral("Uložená mapa neodpovídá náhledu XKB."));
     }
     if (!writeFile(registryFile.fileName(), registry.toByteArray())) {
         QFile::remove(symbolsPath);
-        return QStringLiteral("Uživatelský katalog XKB nelze uložit.");
+        return saveFailure(QStringLiteral("Uživatelský katalog XKB nelze uložit."));
     }
     saved = candidate;
     return {};

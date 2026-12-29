@@ -6,7 +6,9 @@
 #include "userlayout.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QFileDialog>
@@ -106,6 +108,15 @@ public:
         table_.setSelectionMode(QAbstractItemView::SingleSelection);
         table_.setEditTriggers(QAbstractItemView::NoEditTriggers);
         root->addWidget(&table_);
+        auto *advanced = new QHBoxLayout;
+        auto *combination = new QPushButton("Vlastní kombinace…");
+        auto *modifier = new QPushButton("Role modifikátoru…");
+        advanced->addWidget(combination);
+        advanced->addWidget(modifier);
+        advanced->addStretch();
+        root->addLayout(advanced);
+        connect(combination, &QPushButton::clicked, this, [this] { editCombination(); });
+        connect(modifier, &QPushButton::clicked, this, [this] { editModifier(); });
 
         auto *edit = new QHBoxLayout;
         root->addLayout(edit);
@@ -416,15 +427,77 @@ private:
         }
         auto candidate = changes_;
         levels[row].symbols = symbols;
-        candidate.insert(key, levels);
+        candidate[key].levels = levels;
+        applyEdits(std::move(candidate));
+    }
+
+    void editCombination()
+    {
+        const auto key = keysBox_.currentData().toByteArray();
+        if (!currentMap() || key.isEmpty())
+            return;
+        QDialog dialog(this);
+        dialog.setWindowTitle("Vlastní kombinace");
+        QVBoxLayout layout(&dialog);
+        QGridLayout modifiers;
+        layout.addLayout(&modifiers);
+        const QStringList names{"Shift", "Caps Lock", "Ctrl", "Alt (Mod1)",
+                                "Num Lock (Mod2)", "Mod3", "Meta (Mod4)", "AltGr (Mod5)"};
+        QList<QCheckBox *> boxes;
+        for (int i = 0; i < names.size(); ++i) {
+            auto *box = new QCheckBox(names[i], &dialog);
+            modifiers.addWidget(box, i / 2, i % 2);
+            boxes.append(box);
+        }
+        QLineEdit output;
+        output.setPlaceholderText("Výstup – znak nebo název symbolu XKB");
+        layout.addWidget(&output);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        layout.addWidget(&buttons);
+        connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() != QDialog::Accepted)
+            return;
+        xkb_mod_mask_t mask = 0;
+        for (int i = 0; i < boxes.size(); ++i) {
+            if (boxes[i]->isChecked())
+                mask |= xkb_mod_mask_t{1} << i;
+        }
+        QList<xkb_keysym_t> symbols;
+        auto candidate = changes_;
+        if (!parseSymbols(output.text(), symbols) || !map_.assignCombination(candidate, key, mask, symbols)) {
+            status_.setText("Vyber aspoň jeden modifikátor a platný výstup pro běžnou klávesu.");
+            return;
+        }
+        applyEdits(std::move(candidate));
+    }
+
+    void editModifier()
+    {
+        const auto key = keysBox_.currentData().toByteArray();
+        if (!currentMap() || key.isEmpty())
+            return;
+        bool accepted = false;
+        const auto role = QInputDialog::getItem(this, "Role modifikátoru",
+            "Nová role nahradí dosavadní výstupy této klávesy.",
+            {"Shift", "Control", "Alt", "AltGr", "Super", "Caps Lock", "Num Lock"}, 0, false, &accepted);
+        if (!accepted)
+            return;
+        auto candidate = changes_;
+        if (map_.assignModifier(candidate, key, role.toLatin1()))
+            applyEdits(std::move(candidate));
+    }
+
+    void applyEdits(KeyboardMap::Changes candidate)
+    {
         auto compiled = map_.compile(candidate);
         if (!compiled) {
-            status_.setText("Tuto změnu nelze použít se stávajícími úrovněmi klávesy.");
+            status_.setText("Tuto změnu nelze zkompilovat pro vybrané rozložení.");
             return;
         }
         changes_ = std::move(candidate);
         edited_ = std::move(compiled);
-        status_.setText("Úroveň upravena.");
+        status_.setText("Rozložení upraveno.");
         refreshKeys();
     }
 

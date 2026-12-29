@@ -1,6 +1,8 @@
 #include "keymap.h"
 
+#include <QCryptographicHash>
 #include <QDir>
+#include <QSet>
 #include <QFile>
 #include <QRegularExpression>
 #include <QTemporaryDir>
@@ -178,6 +180,114 @@ bool KeyboardMap::loadFile(const QByteArray &text)
     return true;
 }
 
+namespace {
+const QList<QByteArray> coreModifiers{"Shift", "Lock", "Control", "Mod1", "Mod2", "Mod3", "Mod4", "Mod5"};
+
+QByteArray modifierNames(xkb_mod_mask_t mask)
+{
+    QList<QByteArray> names;
+    for (int i = 0; i < coreModifiers.size(); ++i) {
+        if (mask & (xkb_mod_mask_t{1} << i))
+            names.append(coreModifiers[i]);
+    }
+    return names.isEmpty() ? QByteArray("None") : names.join('+');
+}
+
+struct ModifierRole {
+    xkb_keysym_t symbol;
+    QByteArray modifier;
+    bool lock = false;
+};
+
+const QMap<QByteArray, ModifierRole> modifierRoles{
+    {"Shift", {XKB_KEY_Shift_L, "Shift"}},
+    {"Control", {XKB_KEY_Control_L, "Control"}},
+    {"Alt", {XKB_KEY_Alt_L, "Mod1"}},
+    {"AltGr", {XKB_KEY_ISO_Level3_Shift, "Mod5"}},
+    {"Super", {XKB_KEY_Super_L, "Mod4"}},
+    {"Caps Lock", {XKB_KEY_Caps_Lock, "Lock", true}},
+    {"Num Lock", {XKB_KEY_Num_Lock, "Mod2", true}},
+};
+
+QByteArray customType(xkb_keymap *map, const QByteArray &key, const KeyboardMap::KeyEdit &edit,
+                      QByteArray &definition)
+{
+    const auto code = xkb_keymap_key_by_name(map, key.constData());
+    const std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> state(xkb_state_new(map), xkb_state_unref);
+    xkb_mod_mask_t modifiers = 0;
+    for (auto mask : edit.combinations.keys())
+        modifiers |= mask;
+    for (uint mask = 0; mask <= 0xff; ++mask) {
+        xkb_state_update_mask(state.get(), mask, 0, 0, 0, 0, 0);
+        modifiers |= xkb_state_key_get_consumed_mods2(state.get(), code, XKB_CONSUMED_MODE_XKB) & 0xff;
+    }
+
+    QByteArray body = " {\n    modifiers = " + modifierNames(modifiers) + ";\n";
+    for (uint mask = 0; mask <= 0xff; ++mask) {
+        if (mask & ~modifiers)
+            continue;
+        xkb_state_update_mask(state.get(), mask, 0, 0, 0, 0, 0);
+        const auto custom = edit.combinations.constFind(mask);
+        const auto level = custom == edit.combinations.cend()
+            ? xkb_state_key_get_level(state.get(), code, 0) : uint(custom.value());
+        const auto mods = modifierNames(mask);
+        body += "    map[" + mods + "] = Level" + QByteArray::number(level + 1) + ";\n";
+        if (custom == edit.combinations.cend()) {
+            const auto preserve = mask & ~xkb_state_key_get_consumed_mods2(state.get(), code, XKB_CONSUMED_MODE_XKB);
+            if (preserve)
+                body += "    preserve[" + mods + "] = " + modifierNames(preserve) + ";\n";
+        }
+    }
+    const auto type = "CACHY_" + QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex().left(24);
+    definition = "type \"" + type + "\"" + body + "};\n";
+    return type;
+}
+}
+
+bool KeyboardMap::assignCombination(Changes &changes, const QByteArray &key, xkb_mod_mask_t mask,
+                                    const QList<xkb_keysym_t> &symbols) const
+{
+    if (!base_ || mask == 0 || mask > 0xff)
+        return false;
+    auto edit = changes.value(key, keyLevels(base_.get(), key));
+    if (edit.levels.isEmpty() || !edit.role.isEmpty())
+        return false;
+    if (!edit.combinations.contains(mask)) {
+        edit.combinations.insert(mask, edit.levels.size());
+        edit.levels.append(Level{});
+    }
+    edit.levels[edit.combinations.value(mask)].symbols = symbols;
+    changes.insert(key, edit);
+    return true;
+}
+
+bool KeyboardMap::assignModifier(Changes &changes, const QByteArray &key, const QByteArray &role) const
+{
+    if (!base_ || !modifierRoles.contains(role) || keyLevels(base_.get(), key).isEmpty())
+        return false;
+    KeyEdit edit({Level{{}, {modifierRoles.value(role).symbol}}});
+    edit.role = role;
+    changes.insert(key, edit);
+    return true;
+}
+
+QByteArray KeyboardMap::typeDefinitions(const Changes &changes) const
+{
+    QSet<QByteArray> seen;
+    QByteArray result;
+    for (auto item = changes.cbegin(); item != changes.cend(); ++item) {
+        if (item->combinations.isEmpty())
+            continue;
+        QByteArray definition;
+        const auto type = customType(base_.get(), item.key(), item.value(), definition);
+        if (!seen.contains(type)) {
+            seen.insert(type);
+            result += definition;
+        }
+    }
+    return result;
+}
+
 QByteArray KeyboardMap::symbolsSource(const Changes &changes, const QByteArray &preamble) const
 {
     const auto edits = symbolEdits(changes);
@@ -198,14 +308,25 @@ QByteArray KeyboardMap::symbolEdits(const Changes &changes) const
             QStringLiteral(R"(\bkey\s+<%1>\s*\{\s*type\b)")
                 .arg(QRegularExpression::escape(QString::fromLatin1(item.key()))));
         // Pin implicit types before replacing symbols that would otherwise change type inference.
-        if (!serialized.contains(explicitType)) {
+        if (!item->role.isEmpty()) {
+            const auto role = modifierRoles.value(item->role);
+            source += "type[Group1] = \"ONE_LEVEL\", repeat = No, symbols[Group1] = ["
+                + symbolName(role.symbol) + "], actions[Group1] = ["
+                + (role.lock ? "LockMods" : "SetMods") + "(modifiers=" + role.modifier + ")] };\n";
+            continue;
+        }
+        if (!item->combinations.isEmpty()) {
+            QByteArray definition;
+            const auto type = customType(base_.get(), item.key(), item.value(), definition);
+            source += "type[Group1] = \"" + type + "\", ";
+        } else if (!serialized.contains(explicitType)) {
             const auto type = inferredType(keyLevels(base_.get(), item.key()));
             if (!type.isEmpty())
                 source += "type[Group1] = \"" + type + "\", ";
         }
         source += "symbols[Group1] = [";
         QList<QByteArray> levels;
-        for (const auto &level : item.value()) {
+        for (const auto &level : item->levels) {
             QList<QByteArray> names;
             for (auto symbol : level.symbols)
                 names.append(symbolName(symbol));
@@ -226,6 +347,7 @@ KeymapPtr KeyboardMap::compile(const Changes &changes) const
 
     QByteArray symbols = symbols_;
     QByteArray text;
+    const auto definitions = typeDefinitions(changes);
     QTemporaryDir directory;
     std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> isolated(nullptr, xkb_context_unref);
     auto *compiler = context_.get();
@@ -239,6 +361,13 @@ KeymapPtr KeyboardMap::compile(const Changes &changes) const
         if (end < 0 || edits.isNull())
             return {};
         text.insert(end + 1, edits);
+        if (!definitions.isEmpty()) {
+            const auto typesStart = text.indexOf("\nxkb_types ");
+            const auto typesEnd = typesStart < 0 ? -1 : text.indexOf("\n};", typesStart);
+            if (typesEnd < 0)
+                return {};
+            text.insert(typesEnd + 1, definitions);
+        }
     } else if (!changes.isEmpty()) {
         if (!directory.isValid() || !QDir(directory.path()).mkdir("symbols"))
             return {};
@@ -264,7 +393,7 @@ KeymapPtr KeyboardMap::compile(const Changes &changes) const
     if (text.isEmpty()) {
         text = "xkb_keymap {"
             "xkb_keycodes { include \"" + keycodes_ + "\" };"
-            "xkb_types { include \"" + types_ + "\" };"
+            "xkb_types { include \"" + types_ + "\"\n" + definitions + " };"
             "xkb_compat { include \"" + compatibility_ + "\" };"
             "xkb_symbols { include \"" + symbols + "\" }; };";
     }
@@ -274,12 +403,13 @@ KeymapPtr KeyboardMap::compile(const Changes &changes) const
         return {};
     for (auto item = changes.cbegin(); item != changes.cend(); ++item) {
         const auto levels = keyLevels(result.get(), item.key());
-        if (levels.size() != item.value().size())
+        if (levels.size() != item->levels.size())
             return {};
         for (int i = 0; i < levels.size(); ++i) {
-            const auto &expected = item.value().at(i);
+            const auto &expected = item->levels.at(i);
             const bool blank = expected.symbols.isEmpty() && levels[i].symbols == QList<xkb_keysym_t>{XKB_KEY_VoidSymbol};
-            if (levels[i].modifiers != expected.modifiers || (levels[i].symbols != expected.symbols && !blank))
+            if ((item->combinations.isEmpty() && item->role.isEmpty() && levels[i].modifiers != expected.modifiers)
+                || (levels[i].symbols != expected.symbols && !blank))
                 return {};
         }
     }

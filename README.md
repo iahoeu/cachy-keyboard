@@ -52,6 +52,17 @@ přepočítají podle modifikátorů v právě otevřené mapě. Pro vyzkoušen�
 další klávesu a stejným tlačítkem zkus její úroveň. Tlačítko **Exportovat mapu
 XKB** uloží kompletní mapu do souboru `.xkb`.
 
+Pod tabulkou úrovní otevři **Vlastní kombinace**, vyber modifikátory a zadej
+výstup pro aktuální klávesu. Při výběru stejné kombinace znovu změníš její
+výstup. Dialog používá skutečné modifikátory XKB. Běžné přiřazení AltGr je
+`Mod5`, Alt je `Mod1` a Meta je `Mod4`. Klávesové zkratky zachycené
+Plasmou nebo aplikací mohou mít při psaní přednost.
+
+**Role modifikátoru** přepíše chování vybrané klávesy. Lze zvolit Shift,
+Control, Alt, AltGr, Super, Caps Lock nebo Num Lock. Vlastní kombinace
+a role lze použít v náhledu, exportovat nebo uložit jako součást
+uživatelského rozložení načteného z katalogu.
+
 Tlačítko **Uložit nové rozložení** uloží ověřenou kopii do uživatelského
 katalogu XKB, obvykle do `~/.config/xkb`.
 

@@ -6,6 +6,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <memory>
+#include <utility>
 
 struct Layout {
     QString name;
@@ -32,7 +33,15 @@ bool parseSymbols(const QString &input, QList<xkb_keysym_t> &symbols);
 
 class KeyboardMap {
 public:
-    using Changes = QMap<QByteArray, QList<Level>>;
+    struct KeyEdit {
+        QList<Level> levels;
+        QMap<xkb_mod_mask_t, int> combinations;
+        QByteArray role;
+
+        KeyEdit() = default;
+        KeyEdit(QList<Level> value) : levels(std::move(value)) {}
+    };
+    using Changes = QMap<QByteArray, KeyEdit>;
 
     KeyboardMap();
     bool load(const Layout &layout, const QString &model, const QString &options);
@@ -40,6 +49,10 @@ public:
     xkb_context *context() const { return context_.get(); }
     xkb_keymap *base() const { return base_.get(); }
     KeymapPtr compile(const Changes &changes) const;
+    bool assignCombination(Changes &changes, const QByteArray &key, xkb_mod_mask_t mask,
+                           const QList<xkb_keysym_t> &symbols) const;
+    bool assignModifier(Changes &changes, const QByteArray &key, const QByteArray &role) const;
+    QByteArray typeDefinitions(const Changes &changes) const;
     QByteArray symbolsSource(const Changes &changes, const QByteArray &preamble) const;
 
 private:

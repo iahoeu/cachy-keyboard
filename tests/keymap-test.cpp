@@ -98,5 +98,55 @@ int main()
     CHECK(map.load({"us,cz", {}, {}}, "pc105", {}));
     CHECK(xkb_keymap_num_layouts(map.base()) == 2);
     CHECK(!imported.loadFile(serialize(map.base())));
+    const Layout source{"cz", "qwerty", {}};
+    CHECK(map.load(source, "pc105", {}));
+    KeyboardMap::Changes advanced;
+    const auto modifierMask = [](xkb_keymap *keymap, const char *name) {
+        return xkb_mod_mask_t{1} << xkb_keymap_mod_get_index(keymap, name);
+    };
+    const auto ctrl = modifierMask(map.base(), "Control");
+    const auto shift = modifierMask(map.base(), "Shift");
+    const auto combo = ctrl | shift;
+    CHECK(map.assignCombination(advanced, "AC01", combo, {XKB_KEY_Greek_OMEGA}));
+    CHECK(map.assignCombination(advanced, "AC01", ctrl, {XKB_KEY_Greek_alpha}));
+    CHECK(map.assignModifier(advanced, "CAPS", "Control"));
+    CHECK(map.assignModifier(advanced, "MENU", "AltGr"));
+    const auto checkAdvanced = [&](xkb_keymap *keymap, xkb_layout_index_t group = 0) {
+        const std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> state(xkb_state_new(keymap), xkb_state_unref);
+        const auto keyCode = [keymap](const char *name) { return xkb_keymap_key_by_name(keymap, name); };
+        const auto symbol = [&] { return xkb_state_key_get_one_sym(state.get(), keyCode("AC01")); };
+        xkb_state_update_mask(state.get(), 0, 0, 0, 0, 0, group);
+        if (symbol() != XKB_KEY_a)
+            return false;
+        xkb_state_update_key(state.get(), keyCode("CAPS"), XKB_KEY_DOWN);
+        if (symbol() != XKB_KEY_Greek_alpha)
+            return false;
+        xkb_state_update_key(state.get(), keyCode("LFSH"), XKB_KEY_DOWN);
+        if (symbol() != XKB_KEY_Greek_OMEGA)
+            return false;
+        xkb_state_update_key(state.get(), keyCode("CAPS"), XKB_KEY_UP);
+        if (symbol() != XKB_KEY_A)
+            return false;
+        xkb_state_update_key(state.get(), keyCode("LFSH"), XKB_KEY_UP);
+        xkb_state_update_key(state.get(), keyCode("MENU"), XKB_KEY_DOWN);
+        return symbol() == keyLevels(map.base(), "AC01")[2].symbols.front();
+    };
+    const auto advancedMap = map.compile(advanced);
+    CHECK(advancedMap && checkAdvanced(advancedMap.get()));
+    CHECK(imported.loadFile(serialize(advancedMap.get())));
+    CHECK(checkAdvanced(imported.base()));
+    Layout advancedSaved;
+    CHECK(saveUserLayout(map, advanced, source, "Vlastní kombinace", "pc105", {}, advancedSaved).isEmpty());
+    CHECK(imported.load(advancedSaved, "pc105", {}));
+    CHECK(checkAdvanced(imported.base()));
+    CHECK(imported.load({"us," + advancedSaved.name, {}, {}}, "pc105", {}));
+    CHECK(checkAdvanced(imported.base(), 1));
+    const std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> originalGroup(
+        xkb_state_new(imported.base()), xkb_state_unref);
+    CHECK(originalGroup);
+    const auto caps = xkb_keymap_key_by_name(imported.base(), "CAPS");
+    xkb_state_update_key(originalGroup.get(), caps, XKB_KEY_DOWN);
+    xkb_state_update_key(originalGroup.get(), caps, XKB_KEY_UP);
+    CHECK(xkb_state_key_get_one_sym(originalGroup.get(), xkb_keymap_key_by_name(imported.base(), "AC01")) == XKB_KEY_A);
     return EXIT_SUCCESS;
 }

@@ -51,5 +51,8 @@ výstupu. Pro vyzkoušení mrtvé klávesy stiskni **Vyzkoušet úroveň**, pak 
 další klávesu a stejným tlačítkem zkus její úroveň. Tlačítko **Exportovat mapu
 XKB** uloží kompletní mapu do souboru `.xkb`.
 
+Tlačítko **Uložit nové rozložení** uloží ověřenou kopii do uživatelského
+katalogu XKB, obvykle do `~/.config/xkb`.
+
 Aktivace v KDE, přímé nahrazení a otevření exportované mapy v editoru jsou
 naplánované v dalších milnících.

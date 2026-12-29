@@ -1,7 +1,10 @@
+#include "../src/userlayout.h"
+#include <QTemporaryDir>
 #include "../src/keymap.h"
 
 #include <xkbcommon/xkbcommon-compose.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 
@@ -14,6 +17,9 @@
 
 int main()
 {
+    QTemporaryDir directory;
+    CHECK(directory.isValid());
+    qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());
     CHECK(!installedLayouts().isEmpty());
     KeyboardMap map;
     CHECK(map.load({"cz", "qwerty", {}}, "pc105", {}));
@@ -52,5 +58,14 @@ int main()
     CHECK(custom);
     CHECK(keyLevels(custom.get(), "AC01")[0].symbols == letters[0].symbols);
     CHECK(keyLevels(custom.get(), "AC01")[1].modifiers == letters[1].modifiers);
+    Layout saved;
+    CHECK(saveUserLayout(map, {{"AC01", letters}}, {"us", {}, {}},
+                         "Test & vlastní", "pc105", {}, saved).isEmpty());
+    CHECK(map.load(saved, "pc105", {}));
+    CHECK(keyLevels(map.base(), "AC01") == letters);
+    const auto catalog = installedLayouts();
+    CHECK(std::any_of(catalog.begin(), catalog.end(), [&saved](const Layout &item) {
+        return item.name == saved.name && item.description == saved.description;
+    }));
     return EXIT_SUCCESS;
 }

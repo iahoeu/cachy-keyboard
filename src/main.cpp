@@ -1,4 +1,5 @@
 #include "keymap.h"
+#include "userlayout.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -9,6 +10,7 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -100,6 +102,8 @@ public:
         edit->addWidget(apply);
         edit->addWidget(preview);
         edit->addWidget(save);
+        auto *install = new QPushButton("Uložit nové rozložení…");
+        root->addWidget(install);
         root->addWidget(&status_);
 
         auto *previewRow = new QFormLayout;
@@ -136,6 +140,7 @@ public:
         connect(apply, &QPushButton::clicked, this, [this] { editLevel(); });
         connect(&input_, &QLineEdit::returnPressed, this, [this] { editLevel(); });
         connect(preview, &QPushButton::clicked, this, [this] { previewLevel(); });
+        connect(install, &QPushButton::clicked, this, [this] { saveLayout(); });
         connect(save, &QPushButton::clicked, this, [this] { exportMap(); });
         connect(clear, &QPushButton::clicked, this, [this] { resetPreview(); });
         load(layoutsBox_.currentIndex());
@@ -329,6 +334,30 @@ private:
             if (character >= U' ' && character != U'\x7f')
                 preview_.insert(QString::fromUcs4(&character, 1));
         }
+    }
+
+    void saveLayout()
+    {
+        if (!currentMap())
+            return;
+        const auto base = layouts_.at(loadedIndex_);
+        bool accepted = false;
+        const auto name = QInputDialog::getText(this, "Uložit nové rozložení", "Název rozložení",
+                                                QLineEdit::Normal, base.description + " – vlastní", &accepted);
+        if (!accepted)
+            return;
+        Layout saved;
+        const auto error = saveUserLayout(map_, changes_, base, name, model_, options_, saved);
+        if (!error.isEmpty()) {
+            QMessageBox::warning(this, "Uložení rozložení", error);
+            return;
+        }
+
+        changes_.clear();
+        layouts_.append(saved);
+        layoutsBox_.addItem(layoutLabel(saved));
+        layoutsBox_.setCurrentIndex(layouts_.size() - 1);
+        status_.setText("Nové rozložení je v uživatelském katalogu XKB.");
     }
 
     void exportMap()

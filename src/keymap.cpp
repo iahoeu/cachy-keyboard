@@ -131,6 +131,7 @@ KeyboardMap::KeyboardMap()
 
 bool KeyboardMap::load(const Layout &layout, const QString &model, const QString &options)
 {
+    context_.reset(xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES));
     if (!context_)
         return false;
     const auto modelName = model.toUtf8();
@@ -157,6 +158,42 @@ bool KeyboardMap::load(const Layout &layout, const QString &model, const QString
     return bool(base_);
 }
 
+QByteArray KeyboardMap::symbolsSource(const Changes &changes, const QByteArray &preamble) const
+{
+    const std::unique_ptr<char, decltype(&std::free)> baseText(
+        xkb_keymap_get_as_string(base_.get(), XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
+    if (!baseText)
+        return {};
+    const auto serialized = QString::fromUtf8(baseText.get());
+    QByteArray source = "default xkb_symbols \"edit\" {\n" + preamble;
+    for (auto item = changes.cbegin(); item != changes.cend(); ++item) {
+        source += "    override key <" + item.key() + "> { ";
+        const QRegularExpression explicitType(
+            QStringLiteral(R"(\bkey\s+<%1>\s*\{\s*type\b)")
+                .arg(QRegularExpression::escape(QString::fromLatin1(item.key()))));
+        // Pin implicit types before replacing symbols that would otherwise change type inference.
+        if (!serialized.contains(explicitType)) {
+            const auto type = inferredType(keyLevels(base_.get(), item.key()));
+            if (!type.isEmpty())
+                source += "type[Group1] = \"" + type + "\", ";
+        }
+        source += "symbols[Group1] = [";
+        QList<QByteArray> levels;
+        for (const auto &level : item.value()) {
+            QList<QByteArray> names;
+            for (auto symbol : level.symbols)
+                names.append(symbolName(symbol));
+            if (names.size() > 1)
+                levels.append("{" + names.join(", ") + "}");
+            else
+                levels.append(names.isEmpty() ? QByteArray("VoidSymbol") : names.front());
+        }
+        source += levels.join(", ") + "] };\n";
+    }
+    source += "};\n";
+    return source;
+}
+
 KeymapPtr KeyboardMap::compile(const Changes &changes) const
 {
     QByteArray symbols = symbols_;
@@ -170,37 +207,9 @@ KeymapPtr KeyboardMap::compile(const Changes &changes) const
         QFile overlay(directory.filePath("symbols/cachy_keyboard_editor"));
         if (!overlay.open(QIODevice::WriteOnly))
             return {};
-        const std::unique_ptr<char, decltype(&std::free)> baseText(
-            xkb_keymap_get_as_string(base_.get(), XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
-        if (!baseText)
+        const auto source = symbolsSource(changes, {});
+        if (source.isEmpty())
             return {};
-        const auto serialized = QString::fromUtf8(baseText.get());
-        QByteArray source = "default xkb_symbols \"edit\" {\n";
-        for (auto item = changes.cbegin(); item != changes.cend(); ++item) {
-            source += "    override key <" + item.key() + "> { ";
-            const QRegularExpression explicitType(
-                QStringLiteral(R"(\bkey\s+<%1>\s*\{\s*type\b)")
-                    .arg(QRegularExpression::escape(QString::fromLatin1(item.key()))));
-            // Pin implicit types before replacing symbols that would otherwise change type inference.
-            if (!serialized.contains(explicitType)) {
-                const auto type = inferredType(keyLevels(base_.get(), item.key()));
-                if (!type.isEmpty())
-                    source += "type[Group1] = \"" + type + "\", ";
-            }
-            source += "symbols[Group1] = [";
-            QList<QByteArray> levels;
-            for (const auto &level : item.value()) {
-                QList<QByteArray> names;
-                for (auto symbol : level.symbols)
-                    names.append(symbolName(symbol));
-                if (names.size() > 1)
-                    levels.append("{" + names.join(", ") + "}");
-                else
-                    levels.append(names.isEmpty() ? QByteArray("VoidSymbol") : names.front());
-            }
-            source += levels.join(", ") + "] };\n";
-        }
-        source += "};\n";
         if (overlay.write(source) != source.size() || !overlay.flush())
             return {};
         overlay.close();

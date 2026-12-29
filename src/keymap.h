@@ -15,6 +15,7 @@ struct Layout {
 
 struct Level {
     QString modifiers;
+    bool operator==(const Level &) const = default;
     QList<xkb_keysym_t> symbols;
 };
 
@@ -38,6 +39,7 @@ public:
     xkb_context *context() const { return context_.get(); }
     xkb_keymap *base() const { return base_.get(); }
     KeymapPtr compile(const Changes &changes) const;
+    QByteArray symbolsSource(const Changes &changes, const QByteArray &preamble) const;
 
 private:
     std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> context_;

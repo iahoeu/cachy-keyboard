@@ -6,7 +6,7 @@ find_package(KF6Config REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(XKB REQUIRED IMPORTED_TARGET xkbcommon>=1.9 xkbregistry)
 
-add_library(cachy-keymap src/keymap.cpp src/userlayout.cpp)
+add_library(cachy-keymap src/keymap.cpp src/userlayout.cpp src/composerules.cpp)
 target_compile_features(cachy-keymap PUBLIC cxx_std_20)
 target_link_libraries(cachy-keymap PUBLIC Qt6::Core Qt6::Xml PkgConfig::XKB)
 
@@ -22,6 +22,9 @@ if(BUILD_TESTING)
     add_executable(keymap-test tests/keymap-test.cpp)
     target_link_libraries(keymap-test PRIVATE cachy-keymap)
     add_test(NAME keymap COMMAND keymap-test)
+    add_executable(compose-test tests/compose-test.cpp)
+    target_link_libraries(compose-test PRIVATE cachy-keymap)
+    add_test(NAME compose COMMAND compose-test)
     add_test(NAME editor COMMAND cachy-keyboard --smoke-test -platform offscreen)
 endif()
 

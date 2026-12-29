@@ -63,6 +63,21 @@ Control, Alt, AltGr, Super, Caps Lock nebo Num Lock. Vlastní kombinace
 a role lze použít v náhledu, exportovat nebo uložit jako součást
 uživatelského rozložení načteného z katalogu.
 
+Grafická klávesnice odpovídá plnohodnotnému ISO rozložení. Navigační
+klávesy jsou v bloku nad šipkami a numerická část je vpravo.
+
+Do pole **Zkouška rozložení** můžeš psát přímo. Výstup se počítá z právě
+rozpracované mapy. Během rozepsané sekvence ji zrušíš klávesou Esc.
+
+V dialogu **Vlastní pravidla Compose** zadej jedno pravidlo na řádek
+v syntaxi XCompose, například `<Multi_key> <c> <k> : "✓"`.
+Na klávesu můžeš v editoru přiřadit symbol `Multi_key` a použít ji jako
+Compose klávesu. **Vyzkoušet v editoru** pravidla použije jen v aktuálním
+okně. **Uložit pro uživatele** po potvrzení upraví vlastní blok v uživatelském
+souboru Compose. Použije se soubor z `XCOMPOSEFILE`, existující
+`$XDG_CONFIG_HOME/XCompose` nebo `~/.XCompose`. Ostatní aplikace může být
+potřeba spustit znovu a jejich podpora závisí na metodě vstupu.
+
 Tlačítko **Uložit nové rozložení** uloží ověřenou kopii do uživatelského
 katalogu XKB, obvykle do `~/.config/xkb`.
 

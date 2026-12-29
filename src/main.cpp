@@ -1,4 +1,5 @@
 #include "keymap.h"
+#include "composerules.h"
 #include "plasmalayout.h"
 
 #include <KConfig>
@@ -21,6 +22,7 @@
 #include <QLabel>
 #include <QStyle>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
@@ -36,24 +38,48 @@ namespace {
 struct Key {
     const char *name;
     int width = 4;
+    int height = 1;
 };
 
 const QList<QList<Key>> keyboard{
-    {{"ESC"}, {"FK01"}, {"FK02"}, {"FK03"}, {"FK04"}, {"FK05"}, {"FK06"}, {"FK07"},
-     {"FK08"}, {"FK09"}, {"FK10"}, {"FK11"}, {"FK12"}, {"PRSC"}, {"SCLK"}, {"PAUS"}},
+    {{"ESC"}, {nullptr, 4}, {"FK01"}, {"FK02"}, {"FK03"}, {"FK04"}, {nullptr, 2},
+     {"FK05"}, {"FK06"}, {"FK07"}, {"FK08"}, {nullptr, 2}, {"FK09"}, {"FK10"}, {"FK11"}, {"FK12"},
+     {nullptr, 4}, {"PRSC"}, {"SCLK"}, {"PAUS"}},
     {{"TLDE"}, {"AE01"}, {"AE02"}, {"AE03"}, {"AE04"}, {"AE05"}, {"AE06"}, {"AE07"},
-     {"AE08"}, {"AE09"}, {"AE10"}, {"AE11"}, {"AE12"}, {"BKSP", 8}, {"INS"}, {"HOME"}, {"PGUP"}},
+     {"AE08"}, {"AE09"}, {"AE10"}, {"AE11"}, {"AE12"}, {"BKSP", 8},
+     {nullptr, 4}, {"INS"}, {"HOME"}, {"PGUP"}, {nullptr, 4}, {"NMLK"}, {"KPDV"}, {"KPMU"}, {"KPSU"}},
     {{"TAB", 6}, {"AD01"}, {"AD02"}, {"AD03"}, {"AD04"}, {"AD05"}, {"AD06"}, {"AD07"},
-     {"AD08"}, {"AD09"}, {"AD10"}, {"AD11"}, {"AD12"}, {"BKSL", 6}, {"DELE"}, {"END"}, {"PGDN"}},
+     {"AD08"}, {"AD09"}, {"AD10"}, {"AD11"}, {"AD12"}, {"RTRN", 6, 2},
+     {nullptr, 4}, {"DELE"}, {"END"}, {"PGDN"}, {nullptr, 4}, {"KP7"}, {"KP8"}, {"KP9"}, {"KPAD", 4, 2}},
     {{"CAPS", 7}, {"AC01"}, {"AC02"}, {"AC03"}, {"AC04"}, {"AC05"}, {"AC06"}, {"AC07"},
-     {"AC08"}, {"AC09"}, {"AC10"}, {"AC11"}, {"RTRN", 9}},
+     {"AC08"}, {"AC09"}, {"AC10"}, {"AC11"}, {"BKSL", 3}, {nullptr, 26}, {"KP4"}, {"KP5"}, {"KP6"}},
     {{"LFSH", 5}, {"LSGT"}, {"AB01"}, {"AB02"}, {"AB03"}, {"AB04"}, {"AB05"}, {"AB06"},
-     {"AB07"}, {"AB08"}, {"AB09"}, {"AB10"}, {"RTSH", 11}, {"UP"}},
+     {"AB07"}, {"AB08"}, {"AB09"}, {"AB10"}, {"RTSH", 11},
+     {nullptr, 8}, {"UP"}, {nullptr, 8}, {"KP1"}, {"KP2"}, {"KP3"}, {"KPEN", 4, 2}},
     {{"LCTL", 5}, {"LWIN", 5}, {"LALT", 5}, {"SPCE", 25}, {"RALT", 5}, {"RWIN", 5},
-     {"MENU", 5}, {"RCTL", 5}, {"LEFT"}, {"DOWN"}, {"RGHT"}},
-    {{"NMLK"}, {"KPDV"}, {"KPMU"}, {"KPSU"}, {"KP7"}, {"KP8"}, {"KP9"}, {"KPAD"},
-     {"KP4"}, {"KP5"}, {"KP6"}, {"KP1"}, {"KP2"}, {"KP3"}, {"KPEN"}, {"KP0"}, {"KPDL"}},
+     {"MENU", 5}, {"RCTL", 5}, {nullptr, 4}, {"LEFT"}, {"DOWN"}, {"RGHT"},
+     {nullptr, 4}, {"KP0", 8}, {"KPDL"}},
 };
+
+QString keyboardLabel(xkb_keysym_t symbol)
+{
+    static const QMap<xkb_keysym_t, QString> legends{
+        {XKB_KEY_Insert, "Ins"}, {XKB_KEY_Delete, "Del"}, {XKB_KEY_Page_Up, "PgUp"},
+        {XKB_KEY_Page_Down, "PgDn"}, {XKB_KEY_Left, "←"}, {XKB_KEY_Right, "→"},
+        {XKB_KEY_Up, "↑"}, {XKB_KEY_Down, "↓"}, {XKB_KEY_Return, "Enter"},
+        {XKB_KEY_KP_Enter, "Enter"}, {XKB_KEY_BackSpace, "Backspace"},
+        {XKB_KEY_Control_L, "Ctrl"}, {XKB_KEY_Control_R, "Ctrl"}, {XKB_KEY_ISO_Level3_Shift, "AltGr"},
+        {XKB_KEY_Shift_L, "Shift"}, {XKB_KEY_Shift_R, "Shift"}, {XKB_KEY_Caps_Lock, "Caps Lock"},
+        {XKB_KEY_Num_Lock, "Num"}, {XKB_KEY_Scroll_Lock, "Scroll"}, {XKB_KEY_Print, "Print"},
+        {XKB_KEY_ISO_Left_Tab, "Tab"},
+        {XKB_KEY_KP_Home, "7 ↖"}, {XKB_KEY_KP_Up, "8 ↑"}, {XKB_KEY_KP_Page_Up, "9 PgUp"},
+        {XKB_KEY_KP_Left, "4 ←"}, {XKB_KEY_KP_Begin, "5"}, {XKB_KEY_KP_Right, "6 →"},
+        {XKB_KEY_KP_End, "1 End"}, {XKB_KEY_KP_Down, "2 ↓"}, {XKB_KEY_KP_Page_Down, "3 PgDn"},
+        {XKB_KEY_KP_Insert, "0 Ins"}, {XKB_KEY_KP_Delete, ". Del"},
+    };
+    const auto legend = legends.constFind(symbol);
+    return legend == legends.cend() ? symbolLabel(symbol) : legend.value();
+}
 
 QStringList displaySymbols(const QList<xkb_keysym_t> &symbols)
 {
@@ -85,14 +111,24 @@ public:
 
         auto *grid = new QGridLayout;
         root->addLayout(grid);
+        grid->setHorizontalSpacing(1);
+        for (int unit = 0; unit < 96; ++unit) {
+            grid->setColumnMinimumWidth(unit, 6);
+            grid->setColumnStretch(unit, 1);
+        }
         for (int row = 0; row < keyboard.size(); ++row) {
             int column = 0;
             for (const auto &key : keyboard[row]) {
+                if (!key.name) {
+                    column += key.width;
+                    continue;
+                }
                 const QByteArray name(key.name);
                 auto *button = new QPushButton(QString::fromLatin1(name));
                 button->setMinimumHeight(36);
                 button->setToolTip(QString::fromLatin1(name));
-                grid->addWidget(button, row, column, 1, key.width);
+                button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+                grid->addWidget(button, row, column, key.height, key.width);
                 buttons_.insert(name, button);
                 connect(button, &QPushButton::clicked, this, [this, name] {
                     keysBox_.setCurrentIndex(keysBox_.findData(name));
@@ -136,18 +172,26 @@ public:
         root->addWidget(&status_);
 
         auto *previewRow = new QFormLayout;
-        preview_.setReadOnly(true);
-        previewRow->addRow("Výsledek zkoušky", &preview_);
+        preview_.setPlaceholderText("Piš sem fyzickou klávesnicí a vyzkoušej upravené rozložení");
+        preview_.setAttribute(Qt::WA_InputMethodEnabled, false);
+        previewRow->addRow("Zkouška rozložení", &preview_);
         auto *clear = new QPushButton("Vymazat zkoušku");
-        previewRow->addRow(clear);
+        auto *composeButtons = new QHBoxLayout;
+        auto *composeRules = new QPushButton("Vlastní pravidla Compose…");
+        composeButtons->addWidget(clear);
+        composeButtons->addWidget(composeRules);
+        composeButtons->addStretch();
+        previewRow->addRow(composeButtons);
+        connect(composeRules, &QPushButton::clicked, this, [this] { editComposeRules(); });
         root->addLayout(previewRow);
 
         const char *locale = std::setlocale(LC_CTYPE, "");
+        composeLocale_ = locale ? locale : "C";
         if (map_.context()) {
-            composeTable_.reset(xkb_compose_table_new_from_locale(map_.context(), locale ? locale : "C",
-                                                                 XKB_COMPOSE_COMPILE_NO_FLAGS));
-            if (composeTable_)
-                compose_.reset(xkb_compose_state_new(composeTable_.get(), XKB_COMPOSE_STATE_NO_FLAGS));
+            ComposeTable table(xkb_compose_table_new_from_locale(map_.context(), composeLocale_.constData(),
+                XKB_COMPOSE_COMPILE_NO_FLAGS), xkb_compose_table_unref);
+            if (table)
+                compose_.reset(xkb_compose_state_new(table.get(), XKB_COMPOSE_STATE_NO_FLAGS));
         }
 
         populateLayouts();
@@ -196,8 +240,12 @@ protected:
         const auto *key = static_cast<QKeyEvent *>(event);
         // Qt's Wayland and XCB keyboard backends supply an XKB keycode here.
         const auto code = key->nativeScanCode();
-        if (!code || key->isAutoRepeat() || !xkb_keymap_key_get_name(currentMap(), code))
+        if (!code)
             return false;
+        if (!xkb_keymap_key_get_name(currentMap(), code))
+            return widget == &preview_;
+        if (key->isAutoRepeat())
+            return widget == &preview_ && event->type() == QEvent::KeyPress && typeInPreview(code);
 
         if (event->type() == QEvent::KeyPress && !pressedKeys_.contains(code)) {
             pressedKeys_.append(code);
@@ -207,7 +255,7 @@ protected:
             xkb_state_update_key(previewState_.get(), code, XKB_KEY_UP);
             refreshKeyLabels();
         }
-        return false;
+        return widget == &preview_ && event->type() == QEvent::KeyPress && typeInPreview(code);
     }
 
 private:
@@ -372,7 +420,7 @@ private:
                 ? xkb_state_key_get_syms(previewState_.get(), code, &symbols) : 0;
             QStringList labels;
             for (int i = 0; i < count; ++i)
-                labels.append(symbolLabel(symbols[i]));
+                labels.append(keyboardLabel(symbols[i]));
             button->setEnabled(code != XKB_KEYCODE_INVALID
                                && xkb_keymap_num_levels_for_key(currentMap(), code, 0) > 0);
             button->setText(labels.isEmpty() ? QString::fromLatin1(item.key()) : labels.join(" "));
@@ -501,6 +549,53 @@ private:
         refreshKeys();
     }
 
+    void editComposeRules()
+    {
+        const auto path = userComposePath();
+        QString savedRules;
+        const auto readError = readComposeRules(path, savedRules);
+        if (!readError.isEmpty()) {
+            QMessageBox::warning(this, "Pravidla Compose", readError);
+            return;
+        }
+        QDialog dialog(this);
+        dialog.setWindowTitle("Vlastní pravidla Compose");
+        QVBoxLayout layout(&dialog);
+        QLabel help("Každé pravidlo zadej na samostatný řádek, například <Multi_key> <c> <k> : \"✓\".");
+        help.setWordWrap(true);
+        layout.addWidget(&help);
+        QPlainTextEdit rules(composeDraft_.value_or(savedRules));
+        layout.addWidget(&rules);
+        QDialogButtonBox buttons(QDialogButtonBox::Cancel);
+        auto *preview = buttons.addButton("Vyzkoušet v editoru", QDialogButtonBox::ActionRole);
+        auto *save = buttons.addButton("Uložit pro uživatele…", QDialogButtonBox::ActionRole);
+        layout.addWidget(&buttons);
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        const auto apply = [&](bool persist) {
+            if (persist && QMessageBox::question(&dialog, "Uložit pravidla Compose",
+                "Zapsat vlastní pravidla do uživatelského souboru?\n" + path,
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+                return;
+            QString error;
+            const auto draft = rules.toPlainText();
+            const auto table = applyComposeRules(path, draft, composeLocale_, persist, error);
+            if (!table) {
+                QMessageBox::warning(&dialog, "Pravidla Compose", error);
+                return;
+            }
+            compose_.reset(xkb_compose_state_new(table.get(), XKB_COMPOSE_STATE_NO_FLAGS));
+            composeDraft_ = persist ? std::nullopt : std::optional<QString>(draft);
+            dialog.accept();
+            preview_.setFocus();
+            status_.setText(persist ? "Pravidla Compose byla uložena. Ostatní aplikace může být potřeba spustit znovu."
+                                    : "Zkušební pravidla Compose jsou připravena v editoru.");
+        };
+        connect(preview, &QPushButton::clicked, &dialog, [&] { apply(false); });
+        connect(save, &QPushButton::clicked, &dialog, [&] { apply(true); });
+        dialog.resize(640, 380);
+        dialog.exec();
+    }
+
     void resetPreview()
     {
         if (compose_)
@@ -514,33 +609,85 @@ private:
         const auto row = table_.currentRow();
         if (row < 0 || row >= levels.size())
             return;
-        for (const auto symbol : levels[row].symbols) {
-            if (compose_) {
-                xkb_compose_state_feed(compose_.get(), symbol);
-                switch (xkb_compose_state_get_status(compose_.get())) {
-                case XKB_COMPOSE_COMPOSING:
-                    status_.setText("Mrtvá klávesa čeká na další znak.");
-                    continue;
-                case XKB_COMPOSE_COMPOSED: {
-                    QByteArray result(xkb_compose_state_get_utf8(compose_.get(), nullptr, 0) + 1, '\0');
-                    xkb_compose_state_get_utf8(compose_.get(), result.data(), result.size());
-                    preview_.insert(QString::fromUtf8(result.constData()));
-                    xkb_compose_state_reset(compose_.get());
-                    status_.setText("Sekvence dokončena.");
-                    continue;
-                }
-                case XKB_COMPOSE_CANCELLED:
-                    status_.setText("Tato sekvence není v tabulce Compose.");
-                    xkb_compose_state_reset(compose_.get());
-                    continue;
-                case XKB_COMPOSE_NOTHING:
-                    break;
-                }
-            }
-            const auto character = char32_t(xkb_keysym_to_utf32(symbol));
-            if (character >= U' ' && character != U'\x7f')
-                preview_.insert(QString::fromUcs4(&character, 1));
+        for (const auto symbol : levels[row].symbols)
+            feedPreview(symbol);
+    }
+
+    bool typeInPreview(xkb_keycode_t code)
+    {
+        const auto active = xkb_state_serialize_mods(previewState_.get(), XKB_STATE_MODS_EFFECTIVE);
+        const auto freeMods = xkb_state_mod_mask_remove_consumed(previewState_.get(), code, active);
+        // Keep editing shortcuts when the keyboard map did not use their modifiers.
+        for (const char *name : {"Control", "Mod1", "Mod4"}) {
+            const auto mod = xkb_keymap_mod_get_index(currentMap(), name);
+            if (mod != XKB_MOD_INVALID && (freeMods & (xkb_mod_mask_t{1} << mod)))
+                return false;
         }
+
+        const xkb_keysym_t *symbols = nullptr;
+        const int count = xkb_state_key_get_syms(previewState_.get(), code, &symbols);
+        if (count == 1) {
+            switch (symbols[0]) {
+            case XKB_KEY_Escape:
+            case XKB_KEY_BackSpace:
+                if (compose_ && xkb_compose_state_get_status(compose_.get()) == XKB_COMPOSE_COMPOSING) {
+                    xkb_compose_state_reset(compose_.get());
+                    status_.setText("Sekvence Compose zrušena.");
+                    return true;
+                }
+                if (symbols[0] == XKB_KEY_BackSpace) {
+                    preview_.backspace();
+                    return true;
+                }
+                return false;
+            case XKB_KEY_Delete:
+                preview_.del();
+                return true;
+            case XKB_KEY_Left:
+            case XKB_KEY_Right:
+            case XKB_KEY_Home:
+            case XKB_KEY_End:
+            case XKB_KEY_Tab:
+            case XKB_KEY_ISO_Left_Tab:
+                return false;
+            default:
+                break;
+            }
+        }
+
+        for (int i = 0; i < count; ++i)
+            feedPreview(symbols[i]);
+        return true;
+    }
+
+    void feedPreview(xkb_keysym_t symbol)
+    {
+        if (compose_) {
+            if (xkb_compose_state_feed(compose_.get(), symbol) == XKB_COMPOSE_FEED_IGNORED)
+                return;
+            switch (xkb_compose_state_get_status(compose_.get())) {
+            case XKB_COMPOSE_COMPOSING:
+                status_.setText("Compose čeká na další klávesu. Esc sekvenci zruší.");
+                return;
+            case XKB_COMPOSE_COMPOSED: {
+                QByteArray result(xkb_compose_state_get_utf8(compose_.get(), nullptr, 0) + 1, '\0');
+                xkb_compose_state_get_utf8(compose_.get(), result.data(), result.size());
+                preview_.insert(QString::fromUtf8(result.constData()));
+                xkb_compose_state_reset(compose_.get());
+                status_.setText("Sekvence Compose dokončena.");
+                return;
+            }
+            case XKB_COMPOSE_CANCELLED:
+                status_.setText("Sekvence nemá pravidlo Compose.");
+                xkb_compose_state_reset(compose_.get());
+                break;
+            case XKB_COMPOSE_NOTHING:
+                break;
+            }
+        }
+        const auto character = char32_t(xkb_keysym_to_utf32(symbol));
+        if (character >= U' ' && character != U'\x7f')
+            preview_.insert(QString::fromUcs4(&character, 1));
     }
 
     void saveLayout(SaveAction action)
@@ -650,7 +797,8 @@ private:
     QLabel status_;
     int loadedIndex_ = -1;
     bool ready_ = false;
-    std::unique_ptr<xkb_compose_table, decltype(&xkb_compose_table_unref)> composeTable_{nullptr, xkb_compose_table_unref};
+    QByteArray composeLocale_;
+    std::optional<QString> composeDraft_;
     std::unique_ptr<xkb_compose_state, decltype(&xkb_compose_state_unref)> compose_{nullptr, xkb_compose_state_unref};
 };
 }

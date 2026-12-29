@@ -46,8 +46,14 @@ Vlastní sestavení varianty se systémovými knihovnami na x86_64 (vyžaduje
 `squashfuse` a `fuse2`):
 
 ```sh
-bash packaging/build-appimage.sh /cesta/k/appimagetool /tmp/cachy-keyboard-appimage-build --system-libraries
+bash packaging/build-appimage.sh /cesta/k/appimagetool /tmp/cachy-keyboard-appimage-build \
+    --system-libraries \
+    --update-info "gh-releases-zsync|iahoeu|cachy-keyboard|latest|CachyKeyboard-*-x86_64.AppImage.zsync"
 ```
+
+Volba `--update-info` vloží do AppImage metadata pro aktualizaci a vedle
+balíčku vygeneruje odpovídající soubor `.zsync` pro AppImageLauncher /
+AppImageUpdate.
 
 Pro vydání s přibalenými knihovnami Qt v soukromém repozitáři Gitea spusť
 skript bez `--system-libraries`:

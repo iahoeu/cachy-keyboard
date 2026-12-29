@@ -1,23 +1,53 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 2 || $# -gt 3 || (${3:-} != "" && ${3:-} != --system-libraries) ]]; then
-    echo "Usage: bash packaging/build-appimage.sh /path/to/appimagetool /path/to/linux-build-directory [--system-libraries]" >&2
+if [[ $# -lt 2 ]]; then
+    echo "Usage: bash packaging/build-appimage.sh /path/to/appimagetool /path/to/linux-build-directory [--system-libraries] [--update-info <string>]" >&2
     exit 2
 fi
 
 appimagetool=$(realpath "$1")
 build_dir=$(realpath -m "$2")
+shift 2
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+
+bundle_qt=ON
+update_info=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --system-libraries)
+            bundle_qt=OFF
+            shift
+            ;;
+        --update-info)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                echo "Missing value for --update-info" >&2
+                exit 2
+            fi
+            update_info=$2
+            shift 2
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 2
+            ;;
+    esac
+done
 
 if [[ $(uname -m) != x86_64 || ! -x "$appimagetool" ]]; then
     echo "An x86_64 host and an executable appimagetool are required." >&2
     exit 1
 fi
 
-bundle_qt=ON
-if [[ ${3:-} == --system-libraries ]]; then
-    bundle_qt=OFF
+app_version=$(sed -n 's/^project(CachyKeyboard VERSION \([^ ]*\).*/\1/p' "$source_dir/CMakeLists.txt")
+if [[ -z "$app_version" ]]; then
+    echo "Could not determine project version from CMakeLists.txt." >&2
+    exit 1
+fi
+
+output_name=CachyKeyboard-x86_64.AppImage
+if [[ $bundle_qt == OFF ]]; then
+    output_name="CachyKeyboard-${app_version}-x86_64.AppImage"
 fi
 
 cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DCACHY_APPIMAGE="$bundle_qt"
@@ -49,4 +79,8 @@ if [[ $bundle_qt == OFF ]]; then
     install -Dm644 "$runtime_dir/LICENSE" "$app_dir/usr/share/licenses/appimage-runtime/LICENSE"
     runtime_args=(--runtime-file "$runtime_dir/runtime-x86_64")
 fi
-ARCH=x86_64 "$appimagetool" "${runtime_args[@]}" "$app_dir" "$build_dir/CachyKeyboard-x86_64.AppImage"
+update_args=()
+if [[ -n "$update_info" ]]; then
+    update_args=(-u "$update_info")
+fi
+(cd "$build_dir" && ARCH=x86_64 "$appimagetool" "${runtime_args[@]}" "${update_args[@]}" "$app_dir" "$build_dir/$output_name")

@@ -78,6 +78,17 @@ souboru Compose. Použije se soubor z `XCOMPOSEFILE`, existující
 `$XDG_CONFIG_HOME/XCompose` nebo `~/.XCompose`. Ostatní aplikace může být
 potřeba spustit znovu a jejich podpora závisí na metodě vstupu.
 
+Pro sdílení pravidel mezi Qt a GTK použij `~/.XCompose`. Qt 6 na Waylandu při
+testu načetlo také `XCOMPOSEFILE` a `$XDG_CONFIG_HOME/XCompose`. Vstupní
+metoda Simple v GTK 3 a 4 používá `~/.XCompose` nebo vlastní
+`$XDG_CONFIG_HOME/gtk-3.0/Compose` a `$XDG_CONFIG_HOME/gtk-4.0/Compose`.
+Soubor pro konkrétní verzi GTK má přednost před `~/.XCompose`.
+
+V izolované relaci KWin bez externí vstupní metody prošly sekvence v Qt
+6.12.1 a GTK 3.24.52 s výchozím nastavením. GTK 4.24.2 potřebovalo zvolit
+metodu Simple pro danou aplikaci, například `GTK_IM_MODULE=simple název-aplikace`.
+Ověření proběhlo ve standardních textových polích Qt a GTK. [GTK 3](https://docs.gtk.org/gtk3/class.IMContextSimple.html) · [GTK 4](https://docs.gtk.org/gtk4/class.IMContextSimple.html)
+
 Tlačítko **Uložit nové rozložení** uloží ověřenou kopii do uživatelského
 katalogu XKB, obvykle do `~/.config/xkb`.
 

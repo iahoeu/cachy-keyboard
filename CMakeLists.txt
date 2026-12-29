@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(CachyKeyboard VERSION 0.1.0 LANGUAGES CXX)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets DBus Xml)
+find_package(KF6Config REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(XKB REQUIRED IMPORTED_TARGET xkbcommon>=1.9 xkbregistry)
 
@@ -9,8 +10,11 @@ add_library(cachy-keymap src/keymap.cpp src/userlayout.cpp)
 target_compile_features(cachy-keymap PUBLIC cxx_std_20)
 target_link_libraries(cachy-keymap PUBLIC Qt6::Core Qt6::Xml PkgConfig::XKB)
 
+add_library(cachy-plasma src/plasmalayout.cpp)
+target_link_libraries(cachy-plasma PUBLIC cachy-keymap Qt6::DBus KF6::ConfigCore)
+
 add_executable(cachy-keyboard src/main.cpp)
-target_link_libraries(cachy-keyboard PRIVATE cachy-keymap Qt6::Widgets Qt6::DBus)
+target_link_libraries(cachy-keyboard PRIVATE cachy-plasma Qt6::Widgets)
 install(TARGETS cachy-keyboard RUNTIME DESTINATION bin)
 
 include(CTest)
@@ -25,7 +29,7 @@ option(CACHY_APPIMAGE "Stage Qt libraries needed by the AppImage" OFF)
 if(CACHY_APPIMAGE)
     find_package(Qt6 6.8 REQUIRED COMPONENTS WaylandClient)
     install(IMPORTED_RUNTIME_ARTIFACTS
-        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Xml Qt6::WaylandClient
+        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Xml Qt6::WaylandClient KF6::ConfigCore
         LIBRARY DESTINATION lib)
     install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QWaylandIntegrationPlugin
         LIBRARY DESTINATION plugins/platforms)

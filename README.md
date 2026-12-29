@@ -10,7 +10,7 @@ popisuje další kroky včetně aktivace rozložení v KDE a distribuce AppImage
 ## Sestavení
 
 Potřebuješ kompilátor C++20, CMake, pkg-config, Qt 6, libxkbcommon 1.9+
-s libxkbregistry a data xkeyboard-config. Pro spuštění na Waylandu potřebuješ
+s libxkbregistry, data xkeyboard-config a KDE Frameworks 6 KConfig. Pro spuštění na Waylandu potřebuješ
 plugin Qt Wayland.
 
 ## Spuštění AppImage
@@ -54,5 +54,15 @@ XKB** uloží kompletní mapu do souboru `.xkb`.
 Tlačítko **Uložit nové rozložení** uloží ověřenou kopii do uživatelského
 katalogu XKB, obvykle do `~/.config/xkb`.
 
-Aktivace v KDE, přímé nahrazení a otevření exportované mapy v editoru jsou
-naplánované v dalších milnících.
+**Uložit a nastavit jako hlavní** přidá novou kopii na začátek seznamu KDE
+a přepne na ni. Potvrď **Ponechat** do 15 sekund. Po stisknutí **Vrátit**
+nebo vypršení času se obnoví předchozí nastavení Plasma. Uložená kopie
+zůstává v katalogu XKB.
+
+Okamžité přepnutí vyžaduje KDE Plasma 6.5 nebo novější. Pokud právě běžící
+KWin ještě nemá uživatelský adresář XKB mezi svými cestami, editor nabídne
+nastavení od příštího přihlášení. Pokud jsou volby XKB svázané s pořadím
+rozložení, editor uloží novou kopii a pořadí lze nastavit ručně v KDE.
+
+Přímé nahrazení a otevření exportované mapy v editoru jsou naplánované
+v dalších milnících.

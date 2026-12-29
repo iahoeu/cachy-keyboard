@@ -1,0 +1,166 @@
+#include "plasmalayout.h"
+
+#include <KConfig>
+#include <KConfigGroup>
+#include <kconfig_version.h>
+#include <QDBusArgument>
+#include <QDBusInterface>
+#include <QDBusReply>
+#include <QElapsedTimer>
+#include <QThread>
+
+namespace {
+QList<std::pair<QString, QString>> layoutList(QDBusInterface &plasma)
+{
+    const auto reply = plasma.call("getLayoutsList");
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+        return {};
+    const auto layouts = qvariant_cast<QDBusArgument>(reply.arguments().front());
+    layouts.beginArray();
+    QList<std::pair<QString, QString>> result;
+    while (!layouts.atEnd()) {
+        QString shortName, label, fullName;
+        layouts.beginStructure();
+        layouts >> shortName >> label >> fullName;
+        layouts.endStructure();
+        result.append({shortName, fullName});
+    }
+    layouts.endArray();
+    return result;
+}
+
+bool waitForLayout(const std::function<bool()> &ready)
+{
+    QElapsedTimer timer;
+    timer.start();
+    do {
+        if (ready())
+            return true;
+        QThread::msleep(60);
+    } while (timer.elapsed() < 1400);
+    return false;
+}
+}
+
+PlasmaLayoutResult setPrimaryLayout(const Layout &saved, const Layout &fallback,
+                                   const std::function<bool()> &confirm,
+                                   const std::function<bool()> &defer, QString &error)
+{
+    const auto fail = [&error](const QString &message) {
+        error = message;
+        return PlasmaLayoutResult::Failed;
+    };
+    QDBusInterface plasma("org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts");
+    plasma.setTimeout(800);
+    const QDBusReply<uint> previous = plasma.call("getLayout");
+    if (!previous.isValid())
+        return fail(QStringLiteral("Služba rozložení KDE není dostupná."));
+
+    const auto previousList = layoutList(plasma);
+    if (previousList.isEmpty())
+        return fail(QStringLiteral("Původní seznam rozložení KDE nelze načíst."));
+
+    KConfig config("kxkbrc", KConfig::NoGlobals);
+    auto group = config.group("Layout");
+    const auto keys = {"Use", "LayoutList", "VariantList", "DisplayNames", "LayoutLoopCount"};
+    QMap<QByteArray, QString> before;
+    for (const auto *key : keys) {
+        if (group.isEntryImmutable(key))
+            return fail(QStringLiteral("Nastavení rozložení KDE je uzamčeno."));
+        if (group.hasKey(key))
+            before.insert(key, group.readEntry(key, QString()));
+    }
+
+    auto names = group.readEntry("LayoutList", QStringList{});
+    auto variants = group.readEntry("VariantList", QStringList{});
+    auto labels = group.readEntry("DisplayNames", QStringList{});
+    const auto loopCount = group.readEntry("LayoutLoopCount", -1);
+    const auto model = group.readEntry("Model", QStringLiteral("pc104")).toUtf8();
+    const auto options = group.readEntry("ResetOldOptions", false)
+        ? group.readEntry("Options", QString()).toUtf8() : qgetenv("XKB_DEFAULT_OPTIONS");
+    if (options.contains('!'))
+        return fail(QStringLiteral("KDE má volby navázané na pořadí rozložení. Uživatelská mapa je uložená; pořadí uprav v Nastavení systému."));
+    if (names.isEmpty() || names == QStringList{QString()}) {
+        names = {fallback.name};
+        variants = {fallback.variant};
+        labels.clear();
+    }
+    variants.resize(names.size());
+    labels.resize(names.size());
+    names.prepend(saved.name);
+    variants.prepend(saved.variant);
+    labels.prepend(QString());
+
+    const auto layoutArg = names.join(',').toUtf8();
+    const auto variantArg = variants.join(',').toUtf8();
+    const xkb_rule_names rules{"evdev", model.constData(), layoutArg.constData(),
+                               variantArg.constData(), options.constData()};
+    const std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> context(
+        xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES), xkb_context_unref);
+    const KeymapPtr candidate(context ? xkb_keymap_new_from_names(context.get(), &rules, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr);
+    if (!candidate || xkb_keymap_num_layouts(candidate.get()) != names.size()
+        || QString::fromUtf8(xkb_keymap_layout_get_name(candidate.get(), 0)) != saved.description)
+        return fail(QStringLiteral("Navržený seznam rozložení KDE nelze zkompilovat."));
+
+    const auto sync = [&] {
+#if KCONFIG_VERSION >= QT_VERSION_CHECK(6, 33, 0)
+        return config.syncNow();
+#else
+        return config.sync();
+#endif
+    };
+    const auto select = [&](uint index) {
+        const QDBusReply<bool> switched = plasma.call("setLayout", index);
+        if (!switched.isValid() || !switched.value())
+            return false;
+        const QDBusReply<uint> current = plasma.call("getLayout");
+        return current.isValid() && current.value() == index;
+    };
+    const auto write = [&](KConfig::WriteConfigFlags flags) {
+        group.writeEntry("Use", true, flags);
+        group.writeEntry("LayoutList", names, flags);
+        group.writeEntry("VariantList", variants, flags);
+        group.writeEntry("DisplayNames", labels, flags);
+        if (loopCount > 0)
+            group.writeEntry("LayoutLoopCount", loopCount + 1, flags);
+        return sync();
+    };
+    const auto restore = [&] {
+        for (const auto *key : keys) {
+            if (before.contains(key))
+                group.writeEntry(key, before.value(key), KConfig::Notify);
+            else
+                group.deleteEntry(key, KConfig::Notify);
+        }
+        if (!sync())
+            return false;
+        return waitForLayout([&] {
+            return layoutList(plasma) == previousList && select(previous.value());
+        });
+    };
+
+    if (!write(KConfig::Notify)) {
+        const auto reverted = restore();
+        return fail(reverted ? QStringLiteral("Nastavení KDE nelze zapsat.")
+                             : QStringLiteral("Nastavení KDE nelze zapsat ani obnovit."));
+    }
+    if (waitForLayout([&] {
+            return layoutList(plasma).value(0) == std::pair{saved.name, saved.description} && select(0);
+        })) {
+        if (confirm())
+            return PlasmaLayoutResult::Active;
+        return restore() ? PlasmaLayoutResult::Restored
+                         : fail(QStringLiteral("Původní nastavení KDE se nepodařilo obnovit."));
+    }
+
+    if (!restore())
+        return fail(QStringLiteral("KDE rozložení nepotvrdilo a původní konfiguraci se nepodařilo obnovit."));
+    if (!defer())
+        return PlasmaLayoutResult::Restored;
+    config.reparseConfiguration();
+    if (write(KConfig::Normal))
+        return PlasmaLayoutResult::Deferred;
+    const auto reverted = restore();
+    return fail(reverted ? QStringLiteral("Nastavení pro příští přihlášení nelze zapsat.")
+                         : QStringLiteral("Nastavení pro příští přihlášení nelze zapsat ani obnovit."));
+}

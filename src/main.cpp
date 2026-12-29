@@ -1,11 +1,14 @@
 #include "keymap.h"
+#include "plasmalayout.h"
+
+#include <KConfig>
+#include <KConfigGroup>
 #include "userlayout.h"
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDBusInterface>
 #include <QDBusReply>
-#include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -16,9 +19,8 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
-#include <QSettings>
-#include <QStandardPaths>
 #include <QTableWidget>
+#include <QTimer>
 #include <xkbcommon/xkbcommon-compose.h>
 
 #include <clocale>
@@ -103,7 +105,11 @@ public:
         edit->addWidget(preview);
         edit->addWidget(save);
         auto *install = new QPushButton("Uložit nové rozložení…");
-        root->addWidget(install);
+        auto *installRow = new QHBoxLayout;
+        auto *activate = new QPushButton("Uložit a nastavit jako hlavní…");
+        installRow->addWidget(install);
+        installRow->addWidget(activate);
+        root->addLayout(installRow);
         root->addWidget(&status_);
 
         auto *previewRow = new QFormLayout;
@@ -140,7 +146,8 @@ public:
         connect(apply, &QPushButton::clicked, this, [this] { editLevel(); });
         connect(&input_, &QLineEdit::returnPressed, this, [this] { editLevel(); });
         connect(preview, &QPushButton::clicked, this, [this] { previewLevel(); });
-        connect(install, &QPushButton::clicked, this, [this] { saveLayout(); });
+        connect(install, &QPushButton::clicked, this, [this] { saveLayout(false); });
+        connect(activate, &QPushButton::clicked, this, [this] { saveLayout(true); });
         connect(save, &QPushButton::clicked, this, [this] { exportMap(); });
         connect(clear, &QPushButton::clicked, this, [this] { resetPreview(); });
         load(layoutsBox_.currentIndex());
@@ -151,13 +158,13 @@ public:
 private:
     void populateLayouts()
     {
-        QSettings settings(QDir(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation))
-                               .filePath("kxkbrc"), QSettings::IniFormat);
-        settings.beginGroup("Layout");
-        const auto names = configList(settings.value("LayoutList"));
-        const auto variants = configList(settings.value("VariantList"));
-        options_ = configList(settings.value("Options")).join(',');
-        model_ = settings.value("Model", "pc105").toString();
+        KConfig config("kxkbrc", KConfig::NoGlobals);
+        const auto settings = config.group("Layout");
+        const auto names = settings.readEntry("LayoutList", QStringList{});
+        const auto variants = settings.readEntry("VariantList", QStringList{});
+        options_ = settings.readEntry("ResetOldOptions", false)
+            ? settings.readEntry("Options", QString()) : qEnvironmentVariable("XKB_DEFAULT_OPTIONS");
+        model_ = settings.readEntry("Model", QStringLiteral("pc104"));
         QDBusInterface plasma("org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts");
         uint activeIndex = 0;
         if (plasma.isValid()) {
@@ -187,13 +194,6 @@ private:
             layoutsBox_.addItem(layoutLabel(layout));
         if (activeIndex < uint(names.size()) && activeIndex < uint(layoutsBox_.count()))
             layoutsBox_.setCurrentIndex(int(activeIndex));
-    }
-
-    static QStringList configList(const QVariant &value)
-    {
-        if (value.metaType().id() == QMetaType::QStringList)
-            return value.toStringList();
-        return value.toString().split(',');
     }
 
     static QString layoutLabel(const Layout &layout)
@@ -336,7 +336,7 @@ private:
         }
     }
 
-    void saveLayout()
+    void saveLayout(bool activate)
     {
         if (!currentMap())
             return;
@@ -358,6 +358,37 @@ private:
         layoutsBox_.addItem(layoutLabel(saved));
         layoutsBox_.setCurrentIndex(layouts_.size() - 1);
         status_.setText("Nové rozložení je v uživatelském katalogu XKB.");
+        if (!activate)
+            return;
+        QString activationError;
+        const auto result = setPrimaryLayout(saved, base, [this] {
+            QMessageBox box(QMessageBox::Question, "Hlavní rozložení",
+                            "Ponechat nové rozložení? Původní rozložení se obnoví za 15 sekund.",
+                            QMessageBox::Yes | QMessageBox::No, this);
+            box.button(QMessageBox::Yes)->setText("Ponechat");
+            box.button(QMessageBox::No)->setText("Vrátit");
+            box.setDefaultButton(QMessageBox::No);
+            QTimer::singleShot(15000, &box, [&box] { box.done(QMessageBox::No); });
+            return box.exec() == QMessageBox::Yes;
+        }, [this] {
+            return QMessageBox::question(this, "Použít po přihlášení",
+                "KDE nové rozložení v této relaci nenačetlo. Nastavit ho jako hlavní od příštího přihlášení?",
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+        }, activationError);
+        switch (result) {
+        case PlasmaLayoutResult::Active:
+            status_.setText("Rozložení je aktivní a nastavené jako hlavní v KDE.");
+            break;
+        case PlasmaLayoutResult::Deferred:
+            status_.setText("Hlavní rozložení se použije po příštím přihlášení.");
+            break;
+        case PlasmaLayoutResult::Restored:
+            status_.setText("Původní nastavení KDE bylo obnoveno. Nové rozložení je uložené.");
+            break;
+        case PlasmaLayoutResult::Failed:
+            QMessageBox::warning(this, "Nastavení rozložení", activationError);
+            break;
+        }
     }
 
     void exportMap()

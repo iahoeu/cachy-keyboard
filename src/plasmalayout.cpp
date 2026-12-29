@@ -42,7 +42,7 @@ bool waitForLayout(const std::function<bool()> &ready)
 }
 }
 
-PlasmaLayoutResult setPrimaryLayout(const Layout &saved, const Layout &fallback,
+PlasmaLayoutResult applyPlasmaLayout(const Layout &saved, const Layout &source, std::optional<int> replaceIndex,
                                    const std::function<bool()> &confirm,
                                    const std::function<bool()> &defer, QString &error)
 {
@@ -80,16 +80,27 @@ PlasmaLayoutResult setPrimaryLayout(const Layout &saved, const Layout &fallback,
         ? group.readEntry("Options", QString()).toUtf8() : qgetenv("XKB_DEFAULT_OPTIONS");
     if (options.contains('!'))
         return fail(QStringLiteral("KDE má volby navázané na pořadí rozložení. Uživatelská mapa je uložená; pořadí uprav v Nastavení systému."));
-    if (names.isEmpty() || names == QStringList{QString()}) {
-        names = {fallback.name};
-        variants = {fallback.variant};
+    const int index = replaceIndex.value_or(0);
+    if (replaceIndex && (!group.readEntry("Use", false) || index < 0 || index >= names.size()
+                         || names[index] != source.name || variants.value(index) != source.variant
+                         || previousList.size() != names.size() || previousList[index].first != source.name)) {
+        return fail(QStringLiteral("Vybraná položka už neodpovídá nastavení KDE. Znovu ji načti."));
+    }
+    if (!replaceIndex && (names.isEmpty() || names == QStringList{QString()})) {
+        names = {source.name};
+        variants = {source.variant};
         labels.clear();
     }
     variants.resize(names.size());
     labels.resize(names.size());
-    names.prepend(saved.name);
-    variants.prepend(saved.variant);
-    labels.prepend(QString());
+    if (replaceIndex) {
+        names[index] = saved.name;
+        variants[index] = saved.variant;
+    } else {
+        names.prepend(saved.name);
+        variants.prepend(saved.variant);
+        labels.prepend(QString());
+    }
 
     const auto layoutArg = names.join(',').toUtf8();
     const auto variantArg = variants.join(',').toUtf8();
@@ -99,7 +110,7 @@ PlasmaLayoutResult setPrimaryLayout(const Layout &saved, const Layout &fallback,
         xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES), xkb_context_unref);
     const KeymapPtr candidate(context ? xkb_keymap_new_from_names(context.get(), &rules, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr);
     if (!candidate || xkb_keymap_num_layouts(candidate.get()) != names.size()
-        || QString::fromUtf8(xkb_keymap_layout_get_name(candidate.get(), 0)) != saved.description)
+        || QString::fromUtf8(xkb_keymap_layout_get_name(candidate.get(), index)) != saved.description)
         return fail(QStringLiteral("Navržený seznam rozložení KDE nelze zkompilovat."));
 
     const auto sync = [&] {
@@ -120,9 +131,11 @@ PlasmaLayoutResult setPrimaryLayout(const Layout &saved, const Layout &fallback,
         group.writeEntry("Use", true, flags);
         group.writeEntry("LayoutList", names, flags);
         group.writeEntry("VariantList", variants, flags);
-        group.writeEntry("DisplayNames", labels, flags);
-        if (loopCount > 0)
-            group.writeEntry("LayoutLoopCount", loopCount + 1, flags);
+        if (!replaceIndex) {
+            group.writeEntry("DisplayNames", labels, flags);
+            if (loopCount > 0)
+                group.writeEntry("LayoutLoopCount", loopCount + 1, flags);
+        }
         return sync();
     };
     const auto restore = [&] {
@@ -145,10 +158,15 @@ PlasmaLayoutResult setPrimaryLayout(const Layout &saved, const Layout &fallback,
                              : QStringLiteral("Nastavení KDE nelze zapsat ani obnovit."));
     }
     if (waitForLayout([&] {
-            return layoutList(plasma).value(0) == std::pair{saved.name, saved.description} && select(0);
+            return layoutList(plasma).value(index) == std::pair{saved.name, saved.description} && select(uint(index));
         })) {
-        if (confirm())
+        if (confirm()) {
+            if (replaceIndex && previous.value() != uint(index) && !select(previous.value())) {
+                return fail(restore() ? QStringLiteral("KDE nedokázalo přepnout zpět na dříve aktivní položku.")
+                                      : QStringLiteral("Původní nastavení KDE se nepodařilo obnovit."));
+            }
             return PlasmaLayoutResult::Active;
+        }
         return restore() ? PlasmaLayoutResult::Restored
                          : fail(QStringLiteral("Původní nastavení KDE se nepodařilo obnovit."));
     }
@@ -158,6 +176,12 @@ PlasmaLayoutResult setPrimaryLayout(const Layout &saved, const Layout &fallback,
     if (!defer())
         return PlasmaLayoutResult::Restored;
     config.reparseConfiguration();
+    for (const auto *key : keys) {
+        if (group.hasKey(key) != before.contains(key)
+            || (group.hasKey(key) && group.readEntry(key, QString()) != before.value(key))) {
+            return fail(QStringLiteral("Nastavení KDE se mezitím změnilo. Znovu načti vybranou položku."));
+        }
+    }
     if (write(KConfig::Normal))
         return PlasmaLayoutResult::Deferred;
     const auto reverted = restore();

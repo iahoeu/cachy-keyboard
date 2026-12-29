@@ -64,5 +64,11 @@ KWin ještě nemá uživatelský adresář XKB mezi svými cestami, editor nabí
 nastavení od příštího přihlášení. Pokud jsou volby XKB svázané s pořadím
 rozložení, editor uloží novou kopii a pořadí lze nastavit ručně v KDE.
 
-Přímé nahrazení a otevření exportované mapy v editoru jsou naplánované
-v dalších milnících.
+**Nahradit vybrané rozložení v KDE** je dostupné u položek označených
+**Aktivní** nebo **V KDE**. Uloží upravenou kopii a dosadí ji na stejnou
+pozici v seznamu. Zachová pořadí ostatních rozložení i zkratku položky.
+KDE na kopii přepne pro zkoušku s 15sekundovým potvrzením. Pokud jsi před
+zkouškou používal jiné rozložení, po potvrzení se k němu vrátí. Původní
+mapa zůstane v katalogu XKB.
+
+Otevření exportované mapy v editoru je naplánované v dalších milnících.

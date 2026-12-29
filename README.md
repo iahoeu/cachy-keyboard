@@ -47,7 +47,8 @@ na připojeném svazku Windows, který neumožňuje nastavit bit spuštění.
 
 Vyber rozložení, klikni na klávesu a vyber úroveň v tabulce. Zadej znak nebo
 název symbolu XKB a stiskni **Upravit úroveň**. Prázdná hodnota znamená bez
-výstupu. Pro vyzkoušení mrtvé klávesy stiskni **Vyzkoušet úroveň**, pak vyber
+výstupu. Když je editor aktivní, držené klávesy se zvýrazní a popisky se
+přepočítají podle modifikátorů v právě otevřené mapě. Pro vyzkoušení mrtvé klávesy stiskni **Vyzkoušet úroveň**, pak vyber
 další klávesu a stejným tlačítkem zkus její úroveň. Tlačítko **Exportovat mapu
 XKB** uloží kompletní mapu do souboru `.xkb`.
 

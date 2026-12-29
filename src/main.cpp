@@ -15,7 +15,9 @@
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QStyle>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -66,6 +68,9 @@ public:
     Editor()
     {
         setWindowTitle("Cachy Keyboard");
+        setStyleSheet("QPushButton[heldKey=\"true\"] {"
+                      " background-color: palette(highlight); color: palette(highlighted-text); }");
+        qApp->installEventFilter(this);
         auto *root = new QVBoxLayout(this);
         auto *form = new QFormLayout;
         root->addLayout(form);
@@ -162,6 +167,37 @@ public:
     }
 
     bool loaded() const { return bool(currentMap()); }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == this && event->type() == QEvent::WindowDeactivate) {
+            pressedKeys_.clear();
+            syncPreviewState();
+            refreshKeyLabels();
+        }
+        if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
+            return false;
+        const auto *widget = qobject_cast<QWidget *>(watched);
+        if (!widget || widget->window() != this || !previewState_)
+            return false;
+
+        const auto *key = static_cast<QKeyEvent *>(event);
+        // Qt's Wayland and XCB keyboard backends supply an XKB keycode here.
+        const auto code = key->nativeScanCode();
+        if (!code || key->isAutoRepeat() || !xkb_keymap_key_get_name(currentMap(), code))
+            return false;
+
+        if (event->type() == QEvent::KeyPress && !pressedKeys_.contains(code)) {
+            pressedKeys_.append(code);
+            xkb_state_update_key(previewState_.get(), code, XKB_KEY_DOWN);
+            refreshKeyLabels();
+        } else if (event->type() == QEvent::KeyRelease && pressedKeys_.removeOne(code)) {
+            xkb_state_update_key(previewState_.get(), code, XKB_KEY_UP);
+            refreshKeyLabels();
+        }
+        return false;
+    }
 
 private:
     void populateLayouts(const QString &preferred = {})
@@ -305,14 +341,44 @@ private:
         return ready_ ? (edited_ ? edited_.get() : map_.base()) : nullptr;
     }
 
-    void refreshKeys()
+    void syncPreviewState()
+    {
+        previewState_.reset(currentMap() ? xkb_state_new(currentMap()) : nullptr);
+        if (previewState_) {
+            for (const auto code : pressedKeys_)
+                xkb_state_update_key(previewState_.get(), code, XKB_KEY_DOWN);
+        }
+    }
+
+    void refreshKeyLabels()
     {
         for (auto item = buttons_.cbegin(); item != buttons_.cend(); ++item) {
-            const auto levels = keyLevels(currentMap(), item.key());
-            const auto symbols = levels.isEmpty() ? QList<xkb_keysym_t>() : levels.front().symbols;
-            item.value()->setEnabled(!levels.isEmpty());
-            item.value()->setText(symbols.isEmpty() ? QString::fromLatin1(item.key()) : symbolLabel(symbols.front()));
+            auto *button = item.value();
+            const auto code = currentMap() ? xkb_keymap_key_by_name(currentMap(), item.key().constData())
+                                           : XKB_KEYCODE_INVALID;
+            const xkb_keysym_t *symbols = nullptr;
+            const auto count = previewState_ && code != XKB_KEYCODE_INVALID
+                ? xkb_state_key_get_syms(previewState_.get(), code, &symbols) : 0;
+            QStringList labels;
+            for (int i = 0; i < count; ++i)
+                labels.append(symbolLabel(symbols[i]));
+            button->setEnabled(code != XKB_KEYCODE_INVALID
+                               && xkb_keymap_num_levels_for_key(currentMap(), code, 0) > 0);
+            button->setText(labels.isEmpty() ? QString::fromLatin1(item.key()) : labels.join(" "));
+            const bool held = pressedKeys_.contains(code);
+            if (button->property("heldKey").toBool() != held) {
+                button->setProperty("heldKey", held);
+                button->style()->unpolish(button);
+                button->style()->polish(button);
+                button->update();
+            }
         }
+    }
+
+    void refreshKeys()
+    {
+        syncPreviewState();
+        refreshKeyLabels();
         showLevels();
     }
 
@@ -492,6 +558,8 @@ private:
     }
 
     KeyboardMap map_;
+    QList<xkb_keycode_t> pressedKeys_;
+    std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> previewState_{nullptr, xkb_state_unref};
     KeymapPtr edited_;
     KeyboardMap::Changes changes_;
     QList<Layout> layouts_;

@@ -1,0 +1,383 @@
+#include "keymap.h"
+
+#include <QApplication>
+#include <QComboBox>
+#include <QDBusInterface>
+#include <QDBusReply>
+#include <QDir>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSaveFile>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTableWidget>
+#include <xkbcommon/xkbcommon-compose.h>
+
+#include <clocale>
+#include <cstdlib>
+
+namespace {
+struct Key {
+    const char *name;
+    int width = 4;
+};
+
+const QList<QList<Key>> keyboard{
+    {{"ESC"}, {"FK01"}, {"FK02"}, {"FK03"}, {"FK04"}, {"FK05"}, {"FK06"}, {"FK07"},
+     {"FK08"}, {"FK09"}, {"FK10"}, {"FK11"}, {"FK12"}, {"PRSC"}, {"SCLK"}, {"PAUS"}},
+    {{"TLDE"}, {"AE01"}, {"AE02"}, {"AE03"}, {"AE04"}, {"AE05"}, {"AE06"}, {"AE07"},
+     {"AE08"}, {"AE09"}, {"AE10"}, {"AE11"}, {"AE12"}, {"BKSP", 8}, {"INS"}, {"HOME"}, {"PGUP"}},
+    {{"TAB", 6}, {"AD01"}, {"AD02"}, {"AD03"}, {"AD04"}, {"AD05"}, {"AD06"}, {"AD07"},
+     {"AD08"}, {"AD09"}, {"AD10"}, {"AD11"}, {"AD12"}, {"BKSL", 6}, {"DELE"}, {"END"}, {"PGDN"}},
+    {{"CAPS", 7}, {"AC01"}, {"AC02"}, {"AC03"}, {"AC04"}, {"AC05"}, {"AC06"}, {"AC07"},
+     {"AC08"}, {"AC09"}, {"AC10"}, {"AC11"}, {"RTRN", 9}},
+    {{"LFSH", 5}, {"LSGT"}, {"AB01"}, {"AB02"}, {"AB03"}, {"AB04"}, {"AB05"}, {"AB06"},
+     {"AB07"}, {"AB08"}, {"AB09"}, {"AB10"}, {"RTSH", 11}, {"UP"}},
+    {{"LCTL", 5}, {"LWIN", 5}, {"LALT", 5}, {"SPCE", 25}, {"RALT", 5}, {"RWIN", 5},
+     {"MENU", 5}, {"RCTL", 5}, {"LEFT"}, {"DOWN"}, {"RGHT"}},
+    {{"NMLK"}, {"KPDV"}, {"KPMU"}, {"KPSU"}, {"KP7"}, {"KP8"}, {"KP9"}, {"KPAD"},
+     {"KP4"}, {"KP5"}, {"KP6"}, {"KP1"}, {"KP2"}, {"KP3"}, {"KPEN"}, {"KP0"}, {"KPDL"}},
+};
+
+QStringList displaySymbols(const QList<xkb_keysym_t> &symbols)
+{
+    QStringList names;
+    for (auto symbol : symbols)
+        names.append(QString::fromLatin1(symbolName(symbol)));
+    return names;
+}
+
+class Editor : public QWidget {
+public:
+    Editor()
+    {
+        setWindowTitle("Cachy Keyboard");
+        auto *root = new QVBoxLayout(this);
+        auto *form = new QFormLayout;
+        root->addLayout(form);
+        form->addRow("Rozložení", &layoutsBox_);
+        form->addRow("Klávesa", &keysBox_);
+
+        auto *grid = new QGridLayout;
+        root->addLayout(grid);
+        for (int row = 0; row < keyboard.size(); ++row) {
+            int column = 0;
+            for (const auto &key : keyboard[row]) {
+                const QByteArray name(key.name);
+                auto *button = new QPushButton(QString::fromLatin1(name));
+                button->setMinimumHeight(36);
+                button->setToolTip(QString::fromLatin1(name));
+                grid->addWidget(button, row, column, 1, key.width);
+                buttons_.insert(name, button);
+                connect(button, &QPushButton::clicked, this, [this, name] {
+                    keysBox_.setCurrentIndex(keysBox_.findData(name));
+                });
+                column += key.width;
+            }
+        }
+
+        table_.setColumnCount(2);
+        table_.setHorizontalHeaderLabels({"Modifikátory", "Výstup"});
+        table_.horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        table_.setSelectionBehavior(QAbstractItemView::SelectRows);
+        table_.setSelectionMode(QAbstractItemView::SingleSelection);
+        table_.setEditTriggers(QAbstractItemView::NoEditTriggers);
+        root->addWidget(&table_);
+
+        auto *edit = new QHBoxLayout;
+        root->addLayout(edit);
+        input_.setPlaceholderText("Znak nebo název XKB, např. č nebo dead_caron");
+        edit->addWidget(&input_, 1);
+        auto *apply = new QPushButton("Upravit úroveň");
+        auto *preview = new QPushButton("Vyzkoušet úroveň");
+        auto *save = new QPushButton("Exportovat mapu XKB…");
+        edit->addWidget(apply);
+        edit->addWidget(preview);
+        edit->addWidget(save);
+        root->addWidget(&status_);
+
+        auto *previewRow = new QFormLayout;
+        preview_.setReadOnly(true);
+        previewRow->addRow("Výsledek zkoušky", &preview_);
+        auto *clear = new QPushButton("Vymazat zkoušku");
+        previewRow->addRow(clear);
+        root->addLayout(previewRow);
+
+        const char *locale = std::setlocale(LC_CTYPE, "");
+        if (map_.context()) {
+            composeTable_.reset(xkb_compose_table_new_from_locale(map_.context(), locale ? locale : "C",
+                                                                 XKB_COMPOSE_COMPILE_NO_FLAGS));
+            if (composeTable_)
+                compose_.reset(xkb_compose_state_new(composeTable_.get(), XKB_COMPOSE_STATE_NO_FLAGS));
+        }
+
+        populateLayouts();
+        connect(&layoutsBox_, &QComboBox::currentIndexChanged, this, [this](int index) {
+            if (index < 0 || index == loadedIndex_)
+                return;
+            if (!changes_.isEmpty() && QMessageBox::question(this, "Rozpracované úpravy",
+                    "Otevřít jiné rozložení a zahodit rozpracované úpravy?") != QMessageBox::Yes) {
+                layoutsBox_.setCurrentIndex(loadedIndex_);
+                return;
+            }
+            load(index);
+        });
+        connect(&keysBox_, &QComboBox::currentIndexChanged, this, [this] { showLevels(); });
+        connect(&table_, &QTableWidget::currentCellChanged, this, [this](int row) {
+            const auto *cell = table_.item(row, 1);
+            input_.setText(cell ? cell->text() : QString());
+        });
+        connect(apply, &QPushButton::clicked, this, [this] { editLevel(); });
+        connect(&input_, &QLineEdit::returnPressed, this, [this] { editLevel(); });
+        connect(preview, &QPushButton::clicked, this, [this] { previewLevel(); });
+        connect(save, &QPushButton::clicked, this, [this] { exportMap(); });
+        connect(clear, &QPushButton::clicked, this, [this] { resetPreview(); });
+        load(layoutsBox_.currentIndex());
+    }
+
+    bool loaded() const { return bool(currentMap()); }
+
+private:
+    void populateLayouts()
+    {
+        QSettings settings(QDir(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation))
+                               .filePath("kxkbrc"), QSettings::IniFormat);
+        settings.beginGroup("Layout");
+        const auto names = configList(settings.value("LayoutList"));
+        const auto variants = configList(settings.value("VariantList"));
+        options_ = configList(settings.value("Options")).join(',');
+        model_ = settings.value("Model", "pc105").toString();
+        QDBusInterface plasma("org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts");
+        uint activeIndex = 0;
+        if (plasma.isValid()) {
+            const QDBusReply<uint> active = plasma.call("getLayout");
+            if (active.isValid())
+                activeIndex = active.value();
+        }
+
+        const auto catalog = installedLayouts();
+        for (int i = 0; i < names.size(); ++i) {
+            if (names[i].isEmpty())
+                continue;
+            const auto variant = variants.value(i);
+            Layout configured{names[i], variant, names[i]};
+            for (const auto &candidate : catalog) {
+                if (candidate.name == configured.name && candidate.variant == variant) {
+                    configured = candidate;
+                    break;
+                }
+            }
+            layouts_.append(configured);
+            const auto prefix = uint(i) == activeIndex ? "Aktivní · " : "V KDE · ";
+            layoutsBox_.addItem(prefix + layoutLabel(configured));
+        }
+        layouts_.append(catalog);
+        for (const auto &layout : catalog)
+            layoutsBox_.addItem(layoutLabel(layout));
+        if (activeIndex < uint(names.size()) && activeIndex < uint(layoutsBox_.count()))
+            layoutsBox_.setCurrentIndex(int(activeIndex));
+    }
+
+    static QStringList configList(const QVariant &value)
+    {
+        if (value.metaType().id() == QMetaType::QStringList)
+            return value.toStringList();
+        return value.toString().split(',');
+    }
+
+    static QString layoutLabel(const Layout &layout)
+    {
+        const auto id = layout.variant.isEmpty() ? layout.name : layout.name + ":" + layout.variant;
+        return layout.description + "  [" + id + "]";
+    }
+
+    void load(int index)
+    {
+        keysBox_.clear();
+        changes_.clear();
+        edited_.reset();
+        resetPreview();
+        loadedIndex_ = index;
+        ready_ = index >= 0 && map_.load(layouts_.at(index), model_, options_);
+        if (!ready_) {
+            status_.setText("Rozložení XKB se nepodařilo načíst.");
+            refreshKeys();
+            return;
+        }
+
+        QStringList names;
+        auto *map = map_.base();
+        for (auto code = xkb_keymap_min_keycode(map); code <= xkb_keymap_max_keycode(map); ++code) {
+            if (xkb_keymap_num_levels_for_key(map, code, 0) > 0) {
+                if (const char *name = xkb_keymap_key_get_name(map, code))
+                    names.append(QString::fromLatin1(name));
+            }
+        }
+        names.sort();
+        for (const auto &name : names)
+            keysBox_.addItem(name, name.toLatin1());
+        keysBox_.setCurrentIndex(keysBox_.findData(QByteArray("AC01")));
+        status_.setText("Rozložení načteno.");
+        refreshKeys();
+    }
+
+    xkb_keymap *currentMap() const
+    {
+        return ready_ ? (edited_ ? edited_.get() : map_.base()) : nullptr;
+    }
+
+    void refreshKeys()
+    {
+        for (auto item = buttons_.cbegin(); item != buttons_.cend(); ++item) {
+            const auto levels = keyLevels(currentMap(), item.key());
+            const auto symbols = levels.isEmpty() ? QList<xkb_keysym_t>() : levels.front().symbols;
+            item.value()->setEnabled(!levels.isEmpty());
+            item.value()->setText(symbols.isEmpty() ? QString::fromLatin1(item.key()) : symbolLabel(symbols.front()));
+        }
+        showLevels();
+    }
+
+    void showLevels()
+    {
+        const auto row = table_.currentRow();
+        const auto levels = keyLevels(currentMap(), keysBox_.currentData().toByteArray());
+        table_.clearContents();
+        table_.setRowCount(levels.size());
+        for (int i = 0; i < levels.size(); ++i) {
+            table_.setItem(i, 0, new QTableWidgetItem(levels[i].modifiers));
+            table_.setItem(i, 1, new QTableWidgetItem(displaySymbols(levels[i].symbols).join(", ")));
+        }
+        if (!levels.isEmpty()) {
+            const auto selected = qBound(0, row, int(levels.size()) - 1);
+            table_.setCurrentCell(selected, 1);
+            input_.setText(table_.item(selected, 1)->text());
+        } else {
+            input_.clear();
+        }
+    }
+
+    void editLevel()
+    {
+        const auto key = keysBox_.currentData().toByteArray();
+        const auto row = table_.currentRow();
+        auto levels = keyLevels(currentMap(), key);
+        if (row < 0 || row >= levels.size())
+            return;
+
+        QList<xkb_keysym_t> symbols;
+        if (!parseSymbols(input_.text(), symbols)) {
+            status_.setText("Zadej jeden znak, název symbolu XKB nebo prázdnou hodnotu.");
+            return;
+        }
+        auto candidate = changes_;
+        levels[row].symbols = symbols;
+        candidate.insert(key, levels);
+        auto compiled = map_.compile(candidate);
+        if (!compiled) {
+            status_.setText("Tuto změnu nelze použít se stávajícími úrovněmi klávesy.");
+            return;
+        }
+        changes_ = std::move(candidate);
+        edited_ = std::move(compiled);
+        status_.setText("Úroveň upravena.");
+        refreshKeys();
+    }
+
+    void resetPreview()
+    {
+        if (compose_)
+            xkb_compose_state_reset(compose_.get());
+        preview_.clear();
+    }
+
+    void previewLevel()
+    {
+        const auto levels = keyLevels(currentMap(), keysBox_.currentData().toByteArray());
+        const auto row = table_.currentRow();
+        if (row < 0 || row >= levels.size())
+            return;
+        for (const auto symbol : levels[row].symbols) {
+            if (compose_) {
+                xkb_compose_state_feed(compose_.get(), symbol);
+                switch (xkb_compose_state_get_status(compose_.get())) {
+                case XKB_COMPOSE_COMPOSING:
+                    status_.setText("Mrtvá klávesa čeká na další znak.");
+                    continue;
+                case XKB_COMPOSE_COMPOSED: {
+                    QByteArray result(xkb_compose_state_get_utf8(compose_.get(), nullptr, 0) + 1, '\0');
+                    xkb_compose_state_get_utf8(compose_.get(), result.data(), result.size());
+                    preview_.insert(QString::fromUtf8(result.constData()));
+                    xkb_compose_state_reset(compose_.get());
+                    status_.setText("Sekvence dokončena.");
+                    continue;
+                }
+                case XKB_COMPOSE_CANCELLED:
+                    status_.setText("Tato sekvence není v tabulce Compose.");
+                    xkb_compose_state_reset(compose_.get());
+                    continue;
+                case XKB_COMPOSE_NOTHING:
+                    break;
+                }
+            }
+            const auto character = char32_t(xkb_keysym_to_utf32(symbol));
+            if (character >= U' ' && character != U'\x7f')
+                preview_.insert(QString::fromUcs4(&character, 1));
+        }
+    }
+
+    void exportMap()
+    {
+        if (!currentMap())
+            return;
+        const auto path = QFileDialog::getSaveFileName(this, "Exportovat mapu XKB", {}, "Mapa XKB (*.xkb)");
+        if (path.isEmpty())
+            return;
+        const std::unique_ptr<char, decltype(&std::free)> data(
+            xkb_keymap_get_as_string(currentMap(), XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
+        QSaveFile file(path);
+        if (!data || !file.open(QIODevice::WriteOnly)
+            || file.write(data.get()) != qint64(qstrlen(data.get())) || !file.commit()) {
+            status_.setText("Mapu se nepodařilo uložit.");
+            return;
+        }
+        status_.setText("Mapa XKB uložena.");
+    }
+
+    KeyboardMap map_;
+    KeymapPtr edited_;
+    KeyboardMap::Changes changes_;
+    QList<Layout> layouts_;
+    QString options_;
+    QString model_;
+    QMap<QByteArray, QPushButton *> buttons_;
+    QComboBox layoutsBox_;
+    QComboBox keysBox_;
+    QTableWidget table_;
+    QLineEdit input_;
+    QLineEdit preview_;
+    QLabel status_;
+    int loadedIndex_ = -1;
+    bool ready_ = false;
+    std::unique_ptr<xkb_compose_table, decltype(&xkb_compose_table_unref)> composeTable_{nullptr, xkb_compose_table_unref};
+    std::unique_ptr<xkb_compose_state, decltype(&xkb_compose_state_unref)> compose_{nullptr, xkb_compose_state_unref};
+};
+}
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    Editor window;
+    window.resize(1150, 660);
+    window.show();
+    if (app.arguments().contains("--smoke-test")) {
+        app.processEvents();
+        return window.loaded() ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    return app.exec();
+}

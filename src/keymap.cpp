@@ -1,0 +1,238 @@
+#include "keymap.h"
+
+#include <QDir>
+#include <QFile>
+#include <QRegularExpression>
+#include <QTemporaryDir>
+#include <xkbcommon/xkbregistry.h>
+
+#include <cstdlib>
+
+namespace {
+QByteArray inferredType(const QList<Level> &levels)
+{
+    const auto symbolAt = [&levels](int index) {
+        return index < levels.size() && levels[index].symbols.size() == 1
+            ? levels[index].symbols.front() : xkb_keysym_t(XKB_KEY_NoSymbol);
+    };
+    const auto isCasePair = [&symbolAt](int index) {
+        return xkb_keysym_to_upper(symbolAt(index)) != symbolAt(index)
+            && xkb_keysym_to_lower(symbolAt(index + 1)) != symbolAt(index + 1);
+    };
+    const auto first = symbolAt(0);
+    const auto second = symbolAt(1);
+    const bool keypad = (first >= XKB_KEY_KP_Space && first <= XKB_KEY_KP_Equal)
+        || (second >= XKB_KEY_KP_Space && second <= XKB_KEY_KP_Equal);
+    if (levels.size() <= 1)
+        return "ONE_LEVEL";
+    if (levels.size() == 2)
+        return isCasePair(0) ? "ALPHABETIC" : keypad ? "KEYPAD" : "TWO_LEVEL";
+    if (levels.size() <= 4) {
+        if (isCasePair(0))
+            return isCasePair(2) ? "FOUR_LEVEL_ALPHABETIC" : "FOUR_LEVEL_SEMIALPHABETIC";
+        return keypad ? "FOUR_LEVEL_KEYPAD" : "FOUR_LEVEL";
+    }
+    return {};
+}
+}
+
+QList<Layout> installedLayouts()
+{
+    const std::unique_ptr<rxkb_context, decltype(&rxkb_context_unref)> registry(
+        rxkb_context_new(RXKB_CONTEXT_NO_FLAGS), rxkb_context_unref);
+    QList<Layout> result;
+    if (!registry || !rxkb_context_parse_default_ruleset(registry.get()))
+        return result;
+
+    for (auto *item = rxkb_layout_first(registry.get()); item; item = rxkb_layout_next(item)) {
+        result.append({QString::fromUtf8(rxkb_layout_get_name(item)),
+                       QString::fromUtf8(rxkb_layout_get_variant(item)),
+                       QString::fromUtf8(rxkb_layout_get_description(item))});
+    }
+    return result;
+}
+
+QByteArray symbolName(xkb_keysym_t symbol)
+{
+    char name[128];
+    if (xkb_keysym_get_name(symbol, name, sizeof(name)) < 0)
+        return {};
+    return name;
+}
+
+QString symbolLabel(xkb_keysym_t symbol)
+{
+    const auto character = char32_t(xkb_keysym_to_utf32(symbol));
+    const auto text = QString::fromUcs4(&character, 1);
+    return text.front().isPrint() && !text.front().isSpace() ? text : QString::fromLatin1(symbolName(symbol));
+}
+
+bool parseSymbols(const QString &input, QList<xkb_keysym_t> &symbols)
+{
+    symbols.clear();
+    const auto value = input.trimmed();
+    if (value.isEmpty() || value == QStringLiteral("NoSymbol"))
+        return true;
+
+    for (const auto &part : value.split(',')) {
+        const auto token = part.trimmed();
+        auto symbol = xkb_keysym_from_name(token.toLatin1(), XKB_KEYSYM_NO_FLAGS);
+        const auto characters = token.toUcs4();
+        if (symbol == XKB_KEY_NoSymbol && characters.size() == 1)
+            symbol = xkb_utf32_to_keysym(characters.front());
+        if (symbol == XKB_KEY_NoSymbol)
+            return false;
+        symbols.append(symbol);
+    }
+    return true;
+}
+
+QList<Level> keyLevels(xkb_keymap *map, const QByteArray &key)
+{
+    QList<Level> result;
+    if (!map)
+        return result;
+    const auto code = xkb_keymap_key_by_name(map, key.constData());
+    if (code == XKB_KEYCODE_INVALID)
+        return result;
+
+    const auto count = xkb_keymap_num_levels_for_key(map, code, 0);
+    for (xkb_level_index_t level = 0; level < count; ++level) {
+        Level row;
+        QList<xkb_mod_mask_t> masks(16);
+        while (xkb_keymap_key_get_mods_for_level(map, code, 0, level, masks.data(), masks.size())
+               == size_t(masks.size())) {
+            masks.resize(masks.size() * 2);
+        }
+        const auto size = xkb_keymap_key_get_mods_for_level(map, code, 0, level, masks.data(), masks.size());
+        QStringList combinations;
+        for (size_t i = 0; i < size; ++i) {
+            QStringList modifiers;
+            for (xkb_mod_index_t mod = 0; mod < xkb_keymap_num_mods(map); ++mod) {
+                if (masks[i] & (xkb_mod_mask_t{1} << mod))
+                    modifiers.append(QString::fromLatin1(xkb_keymap_mod_get_name(map, mod)));
+            }
+            combinations.append(modifiers.isEmpty() ? QStringLiteral("Bez modifikátoru") : modifiers.join('+'));
+        }
+        row.modifiers = combinations.isEmpty() ? QStringLiteral("Nedostupná úroveň") : combinations.join(" / ");
+        const xkb_keysym_t *symbols = nullptr;
+        const int length = xkb_keymap_key_get_syms_by_level(map, code, 0, level, &symbols);
+        for (int i = 0; i < length; ++i)
+            row.symbols.append(symbols[i]);
+        result.append(std::move(row));
+    }
+    return result;
+}
+
+KeyboardMap::KeyboardMap()
+    : context_(xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES), xkb_context_unref)
+{
+}
+
+bool KeyboardMap::load(const Layout &layout, const QString &model, const QString &options)
+{
+    if (!context_)
+        return false;
+    const auto modelName = model.toUtf8();
+    const auto layoutName = layout.name.toUtf8();
+    const auto variant = layout.variant.toUtf8();
+    const auto optionNames = options.toUtf8();
+    const xkb_rule_names rules{"evdev", modelName.constData(), layoutName.constData(),
+                               variant.constData(), optionNames.constData()};
+    xkb_component_names components{};
+    if (!xkb_components_names_from_rules(context_.get(), &rules, nullptr, &components))
+        return false;
+
+    keycodes_ = components.keycodes;
+    compatibility_ = components.compatibility;
+    symbols_ = components.symbols;
+    types_ = components.types;
+    std::free(components.keycodes);
+    std::free(components.compatibility);
+    std::free(components.geometry);
+    std::free(components.symbols);
+    std::free(components.types);
+
+    base_ = compile({});
+    return bool(base_);
+}
+
+KeymapPtr KeyboardMap::compile(const Changes &changes) const
+{
+    QByteArray symbols = symbols_;
+    QTemporaryDir directory;
+    std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> isolated(nullptr, xkb_context_unref);
+    auto *compiler = context_.get();
+
+    if (!changes.isEmpty()) {
+        if (!directory.isValid() || !QDir(directory.path()).mkdir("symbols"))
+            return {};
+        QFile overlay(directory.filePath("symbols/cachy_keyboard_editor"));
+        if (!overlay.open(QIODevice::WriteOnly))
+            return {};
+        const std::unique_ptr<char, decltype(&std::free)> baseText(
+            xkb_keymap_get_as_string(base_.get(), XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
+        if (!baseText)
+            return {};
+        const auto serialized = QString::fromUtf8(baseText.get());
+        QByteArray source = "default xkb_symbols \"edit\" {\n";
+        for (auto item = changes.cbegin(); item != changes.cend(); ++item) {
+            source += "    override key <" + item.key() + "> { ";
+            const QRegularExpression explicitType(
+                QStringLiteral(R"(\bkey\s+<%1>\s*\{\s*type\b)")
+                    .arg(QRegularExpression::escape(QString::fromLatin1(item.key()))));
+            // Pin implicit types before replacing symbols that would otherwise change type inference.
+            if (!serialized.contains(explicitType)) {
+                const auto type = inferredType(keyLevels(base_.get(), item.key()));
+                if (!type.isEmpty())
+                    source += "type[Group1] = \"" + type + "\", ";
+            }
+            source += "symbols[Group1] = [";
+            QList<QByteArray> levels;
+            for (const auto &level : item.value()) {
+                QList<QByteArray> names;
+                for (auto symbol : level.symbols)
+                    names.append(symbolName(symbol));
+                if (names.size() > 1)
+                    levels.append("{" + names.join(", ") + "}");
+                else
+                    levels.append(names.isEmpty() ? QByteArray("VoidSymbol") : names.front());
+            }
+            source += levels.join(", ") + "] };\n";
+        }
+        source += "};\n";
+        if (overlay.write(source) != source.size() || !overlay.flush())
+            return {};
+        overlay.close();
+
+        isolated.reset(xkb_context_new(xkb_context_flags(XKB_CONTEXT_NO_DEFAULT_INCLUDES |
+                                                        XKB_CONTEXT_NO_ENVIRONMENT_NAMES)));
+        if (!isolated || !xkb_context_include_path_append(isolated.get(), directory.path().toUtf8())
+            || !xkb_context_include_path_append_default(isolated.get()))
+            return {};
+        compiler = isolated.get();
+        symbols += "+cachy_keyboard_editor(edit)";
+    }
+
+    const QByteArray text = "xkb_keymap {"
+        "xkb_keycodes { include \"" + keycodes_ + "\" };"
+        "xkb_types { include \"" + types_ + "\" };"
+        "xkb_compat { include \"" + compatibility_ + "\" };"
+        "xkb_symbols { include \"" + symbols + "\" }; };";
+    KeymapPtr result(xkb_keymap_new_from_buffer(compiler, text.constData(), text.size(),
+                                                XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS));
+    if (!result)
+        return {};
+    for (auto item = changes.cbegin(); item != changes.cend(); ++item) {
+        const auto levels = keyLevels(result.get(), item.key());
+        if (levels.size() != item.value().size())
+            return {};
+        for (int i = 0; i < levels.size(); ++i) {
+            const auto &expected = item.value().at(i);
+            const bool blank = expected.symbols.isEmpty() && levels[i].symbols == QList<xkb_keysym_t>{XKB_KEY_VoidSymbol};
+            if (levels[i].modifiers != expected.modifiers || (levels[i].symbols != expected.symbols && !blank))
+                return {};
+        }
+    }
+    return result;
+}

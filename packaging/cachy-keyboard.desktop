@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cachy Keyboard
+Comment=Edit XKB keyboard layouts
+Comment[cs]=Editor rozložení klávesnice XKB
+Exec=cachy-keyboard
+Icon=cachy-keyboard
+Terminal=false
+Categories=Settings;

@@ -13,6 +13,26 @@ Potřebuješ kompilátor C++20, CMake, pkg-config, Qt 6, libxkbcommon 1.9+
 s libxkbregistry a data xkeyboard-config. Pro spuštění na Waylandu potřebuješ
 plugin Qt Wayland.
 
+## Spuštění AppImage
+
+Na CachyOS s Plasma Wayland zkopíruj `CachyKeyboard-x86_64.AppImage` do složky
+na linuxovém souborovém systému. Pak ho označ jako spustitelný a otevři.
+
+```sh
+chmod +x CachyKeyboard-x86_64.AppImage
+./CachyKeyboard-x86_64.AppImage
+```
+
+Pro vlastní sestavení balíčku na x86_64 použij spustitelný
+[appimagetool](https://github.com/AppImage/appimagetool/releases) a samostatný
+adresář na linuxovém souborovém systému.
+
+```sh
+bash packaging/build-appimage.sh /cesta/k/appimagetool /tmp/cachy-keyboard-appimage-build
+```
+
+## Sestavení ze zdrojů
+
 ```sh
 cmake -S . -B /tmp/cachy-keyboard-build
 cmake --build /tmp/cachy-keyboard-build

@@ -20,3 +20,18 @@ if(BUILD_TESTING)
     add_test(NAME keymap COMMAND keymap-test)
     add_test(NAME editor COMMAND cachy-keyboard --smoke-test -platform offscreen)
 endif()
+
+option(CACHY_APPIMAGE "Stage Qt libraries needed by the AppImage" OFF)
+if(CACHY_APPIMAGE)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS WaylandClient)
+    install(IMPORTED_RUNTIME_ARTIFACTS
+        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::WaylandClient
+        LIBRARY DESTINATION lib)
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QWaylandIntegrationPlugin
+        LIBRARY DESTINATION plugins/platforms)
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QWaylandXdgShellIntegrationPlugin
+        LIBRARY DESTINATION plugins/wayland-shell-integration)
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QWaylandBradientDecorationPlugin
+        LIBRARY DESTINATION plugins/wayland-decoration-client)
+    install(FILES packaging/qt.conf DESTINATION bin)
+endif()

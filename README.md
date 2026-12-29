@@ -63,8 +63,13 @@ Control, Alt, AltGr, Super, Caps Lock nebo Num Lock. Vlastní kombinace
 a role lze použít v náhledu, exportovat nebo uložit jako součást
 uživatelského rozložení načteného z katalogu.
 
-Grafická klávesnice odpovídá plnohodnotnému ISO rozložení. Navigační
-klávesy jsou v bloku nad šipkami a numerická část je vpravo.
+Nahoře v poli **Fyzická klávesnice** vyber **ISO** nebo **ANSI** a velikost
+**plná** nebo **TKL**. ISO má vysoký Enter a kratší levý Shift s přídavnou
+klávesou. ANSI má nízký Enter a klávesu BKSL nad ním. TKL zachovává
+navigační klávesy a šipky, numerická část se zobrazí u plné velikosti.
+Volba řídí pouze nákres a aplikace si ji pamatuje. České znaky se řídí
+otevřenou mapou XKB, takže fungují i na nákresu ANSI.
+[Tvary a velikosti klávesnic](https://www.keychron.com/blogs/news/qwerty-keyboard-layout)
 
 Do pole **Zkouška rozložení** můžeš psát přímo. Výstup se počítá z právě
 rozpracované mapy. Během rozepsané sekvence ji zrušíš klávesou Esc.

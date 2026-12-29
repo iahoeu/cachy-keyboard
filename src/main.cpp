@@ -25,7 +25,9 @@
 #include <QPlainTextEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegion>
 #include <QSaveFile>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTimer>
@@ -41,7 +43,11 @@ struct Key {
     int height = 1;
 };
 
-const QList<QList<Key>> keyboard{
+constexpr int fullKeyboardWidth = 96;
+constexpr int tklKeyboardWidth = 76;
+constexpr int numpadStart = 80;
+
+const QList<QList<Key>> isoKeyboard{
     {{"ESC"}, {nullptr, 4}, {"FK01"}, {"FK02"}, {"FK03"}, {"FK04"}, {nullptr, 2},
      {"FK05"}, {"FK06"}, {"FK07"}, {"FK08"}, {nullptr, 2}, {"FK09"}, {"FK10"}, {"FK11"}, {"FK12"},
      {nullptr, 4}, {"PRSC"}, {"SCLK"}, {"PAUS"}},
@@ -52,13 +58,38 @@ const QList<QList<Key>> keyboard{
      {"AD08"}, {"AD09"}, {"AD10"}, {"AD11"}, {"AD12"}, {"RTRN", 6, 2},
      {nullptr, 4}, {"DELE"}, {"END"}, {"PGDN"}, {nullptr, 4}, {"KP7"}, {"KP8"}, {"KP9"}, {"KPAD", 4, 2}},
     {{"CAPS", 7}, {"AC01"}, {"AC02"}, {"AC03"}, {"AC04"}, {"AC05"}, {"AC06"}, {"AC07"},
-     {"AC08"}, {"AC09"}, {"AC10"}, {"AC11"}, {"BKSL", 3}, {nullptr, 26}, {"KP4"}, {"KP5"}, {"KP6"}},
+     {"AC08"}, {"AC09"}, {"AC10"}, {"AC11"}, {"BKSL"}, {nullptr, 25}, {"KP4"}, {"KP5"}, {"KP6"}},
     {{"LFSH", 5}, {"LSGT"}, {"AB01"}, {"AB02"}, {"AB03"}, {"AB04"}, {"AB05"}, {"AB06"},
      {"AB07"}, {"AB08"}, {"AB09"}, {"AB10"}, {"RTSH", 11},
      {nullptr, 8}, {"UP"}, {nullptr, 8}, {"KP1"}, {"KP2"}, {"KP3"}, {"KPEN", 4, 2}},
     {{"LCTL", 5}, {"LWIN", 5}, {"LALT", 5}, {"SPCE", 25}, {"RALT", 5}, {"RWIN", 5},
      {"MENU", 5}, {"RCTL", 5}, {nullptr, 4}, {"LEFT"}, {"DOWN"}, {"RGHT"},
      {nullptr, 4}, {"KP0", 8}, {"KPDL"}},
+};
+
+const QList<QList<Key>> ansiMiddleRows{
+    {{"TAB", 6}, {"AD01"}, {"AD02"}, {"AD03"}, {"AD04"}, {"AD05"}, {"AD06"}, {"AD07"},
+     {"AD08"}, {"AD09"}, {"AD10"}, {"AD11"}, {"AD12"}, {"BKSL", 6},
+     {nullptr, 4}, {"DELE"}, {"END"}, {"PGDN"}, {nullptr, 4}, {"KP7"}, {"KP8"}, {"KP9"}, {"KPAD", 4, 2}},
+    {{"CAPS", 7}, {"AC01"}, {"AC02"}, {"AC03"}, {"AC04"}, {"AC05"}, {"AC06"}, {"AC07"},
+     {"AC08"}, {"AC09"}, {"AC10"}, {"AC11"}, {"RTRN", 9}, {nullptr, 20}, {"KP4"}, {"KP5"}, {"KP6"}},
+    {{"LFSH", 9}, {"AB01"}, {"AB02"}, {"AB03"}, {"AB04"}, {"AB05"}, {"AB06"},
+     {"AB07"}, {"AB08"}, {"AB09"}, {"AB10"}, {"RTSH", 11},
+     {nullptr, 8}, {"UP"}, {nullptr, 8}, {"KP1"}, {"KP2"}, {"KP3"}, {"KPEN", 4, 2}},
+};
+
+class IsoEnterButton : public QPushButton {
+public:
+    using QPushButton::QPushButton;
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QPushButton::resizeEvent(event);
+        const auto half = height() / 2;
+        const auto notch = width() / 6;
+        setMask(QRegion(rect()).subtracted(QRect(0, half, notch, height() - half)));
+    }
 };
 
 QString keyboardLabel(xkb_keysym_t symbol)
@@ -107,35 +138,23 @@ public:
         layoutRow->addWidget(&layoutsBox_, 1);
         layoutRow->addWidget(open);
         form->addRow("Rozložení", layoutRow);
+        form->addRow("Fyzická klávesnice", &shapeBox_);
         form->addRow("Klávesa", &keysBox_);
 
-        auto *grid = new QGridLayout;
-        root->addLayout(grid);
-        grid->setHorizontalSpacing(1);
-        for (int unit = 0; unit < 96; ++unit) {
-            grid->setColumnMinimumWidth(unit, 6);
-            grid->setColumnStretch(unit, 1);
-        }
-        for (int row = 0; row < keyboard.size(); ++row) {
-            int column = 0;
-            for (const auto &key : keyboard[row]) {
-                if (!key.name) {
-                    column += key.width;
-                    continue;
-                }
-                const QByteArray name(key.name);
-                auto *button = new QPushButton(QString::fromLatin1(name));
-                button->setMinimumHeight(36);
-                button->setToolTip(QString::fromLatin1(name));
-                button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-                grid->addWidget(button, row, column, key.height, key.width);
-                buttons_.insert(name, button);
-                connect(button, &QPushButton::clicked, this, [this, name] {
-                    keysBox_.setCurrentIndex(keysBox_.findData(name));
-                });
-                column += key.width;
-            }
-        }
+        shapeBox_.addItem("ISO · plná", "iso-full");
+        shapeBox_.addItem("ISO · TKL", "iso-tkl");
+        shapeBox_.addItem("ANSI · plná", "ansi-full");
+        shapeBox_.addItem("ANSI · TKL", "ansi-tkl");
+        const auto preferredShape = QSettings("CachyKeyboard", "CachyKeyboard")
+            .value("keyboardShape", "iso-full");
+        shapeBox_.setCurrentIndex(qMax(0, shapeBox_.findData(preferredShape)));
+        root->addWidget(&keyboardView_);
+        buildKeyboard();
+        connect(&shapeBox_, &QComboBox::currentIndexChanged, this, [this] {
+            QSettings("CachyKeyboard", "CachyKeyboard").setValue("keyboardShape", shapeBox_.currentData());
+            buildKeyboard();
+            refreshKeyLabels();
+        });
 
         table_.setColumnCount(2);
         table_.setHorizontalHeaderLabels({"Modifikátory", "Výstup"});
@@ -259,6 +278,46 @@ protected:
     }
 
 private:
+    void buildKeyboard()
+    {
+        qDeleteAll(buttons_);
+        buttons_.clear();
+        delete keyboardView_.layout();
+
+        const auto shape = shapeBox_.currentData().toString();
+        const bool ansi = shape.startsWith("ansi-");
+        const bool tkl = shape.endsWith("-tkl");
+        auto *grid = new QGridLayout(&keyboardView_);
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setHorizontalSpacing(1);
+        for (int unit = 0; unit < (tkl ? tklKeyboardWidth : fullKeyboardWidth); ++unit) {
+            grid->setColumnMinimumWidth(unit, 6);
+            grid->setColumnStretch(unit, 1);
+        }
+        for (int row = 0; row < isoKeyboard.size(); ++row) {
+            const auto &keys = ansi && row >= 2 && row <= 4 ? ansiMiddleRows[row - 2] : isoKeyboard[row];
+            int column = 0;
+            for (const auto &key : keys) {
+                if (tkl && column >= numpadStart)
+                    break;
+                if (key.name) {
+                    const QByteArray name(key.name);
+                    auto *button = !ansi && name == "RTRN" ? new IsoEnterButton : new QPushButton;
+                    button->setMinimumHeight(36);
+                    button->setText(QString::fromLatin1(name));
+                    button->setToolTip(QString::fromLatin1(name));
+                    button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+                    grid->addWidget(button, row, column, key.height, key.width);
+                    buttons_.insert(name, button);
+                    connect(button, &QPushButton::clicked, this, [this, name] {
+                        keysBox_.setCurrentIndex(keysBox_.findData(name));
+                    });
+                }
+                column += key.width;
+            }
+        }
+    }
+
     void populateLayouts(const QString &preferred = {})
     {
         const QSignalBlocker blocker(&layoutsBox_);
@@ -787,6 +846,8 @@ private:
     QString model_;
     QMap<QByteArray, QPushButton *> buttons_;
     QComboBox layoutsBox_;
+    QComboBox shapeBox_;
+    QWidget keyboardView_;
     QPushButton installButton_{"Uložit nové rozložení…"};
     QPushButton activateButton_{"Uložit a nastavit jako hlavní…"};
     QPushButton replaceButton_{"Nahradit vybrané rozložení v KDE…"};

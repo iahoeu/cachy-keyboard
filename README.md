@@ -9,12 +9,12 @@ popisuje další kroky včetně aktivace rozložení v KDE a distribuce AppImage
 
 ## Instalace na CachyOS
 
-Stáhni balíček `cachy-keyboard-0.1.1-1-x86_64.pkg.tar.zst` ze stránky
+Stáhni balíček `cachy-keyboard-0.1.2-1-x86_64.pkg.tar.zst` ze stránky
 [vydání na GitHubu](https://github.com/iahoeu/cachy-keyboard/releases).
 Nainstaluješ ho přes `pacman`, který použije systémové knihovny Qt, KDE a XKB.
 
 ```sh
-sudo pacman -U ./cachy-keyboard-0.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./cachy-keyboard-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
 Potom spusť **Cachy Keyboard** z nabídky aplikací nebo příkazem
@@ -32,14 +32,14 @@ plugin Qt Wayland.
 ## AppImage
 
 Ve veřejném [vydání na GitHubu](https://github.com/iahoeu/cachy-keyboard/releases)
-je `CachyKeyboard-0.1.1-x86_64.AppImage`, který používá systémové knihovny
+je `CachyKeyboard-0.1.2-x86_64.AppImage`, který používá systémové knihovny
 (`qt6-base`, `qt6-wayland`, `kconfig`, `libxkbcommon`, `xkeyboard-config`,
 `squashfuse`, `fuse2`). Zkopíruj soubor do složky na linuxovém souborovém
 systému, označ ho jako spustitelný a otevři.
 
 ```sh
-chmod +x CachyKeyboard-0.1.1-x86_64.AppImage
-./CachyKeyboard-0.1.1-x86_64.AppImage
+chmod +x CachyKeyboard-0.1.2-x86_64.AppImage
+./CachyKeyboard-0.1.2-x86_64.AppImage
 ```
 
 Vlastní sestavení varianty se systémovými knihovnami na x86_64 (vyžaduje

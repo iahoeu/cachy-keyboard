@@ -1,5 +1,5 @@
 pkgname=cachy-keyboard
-pkgver=0.1.2
+pkgver=0.1.3
 pkgrel=1
 pkgdesc='Graphical XKB keyboard layout editor for KDE Plasma on Wayland'
 arch=('x86_64')

@@ -8,18 +8,30 @@
 #include <QStandardPaths>
 #include <QUuid>
 
+#include <cstdlib>
+
 namespace {
 bool writeFile(const QString &path, const QByteArray &data)
 {
     QSaveFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
 }
+
+// Serialization drops redundant type entries, so only maps read from text compare equal to an import.
+bool reloadAsText(KeyboardMap &map)
+{
+    const std::unique_ptr<char, decltype(&std::free)> text(
+        xkb_keymap_get_as_string(map.base(), XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
+    return text && map.loadFile(text.get());
+}
 }
 
 QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &changes,
-                       const Layout &base, const QString &name, const QString &model,
-                       const QString &options, Layout &saved)
+                       const Layout &source, const QString &name, const QString &model,
+                       const QString &options, Layout &saved,
+                       QStringList *systemKeys)
 {
+    const auto base = map.imported() ? Layout{"us", {}, {}} : source;
     const QRegularExpression identifier("^[a-zA-Z0-9_-]+$");
     if (name.trimmed().isEmpty() || name.contains(QRegularExpression("[\\x00-\\x1f]"))
         || !identifier.match(base.name).hasMatch()
@@ -39,9 +51,15 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
     auto include = base.name.toUtf8();
     if (!base.variant.isEmpty())
         include += "(" + base.variant.toUtf8() + ")";
-    const auto source = map.symbolsSource(changes, "    include \"" + include + "\"\n"
-                                                  "    name[Group1] = \"" + escapedName + "\";\n");
-    if (source.isEmpty())
+    const auto expected = changes.isEmpty() ? KeymapPtr(xkb_keymap_ref(map.base())) : map.compile(changes);
+    KeyboardMap reference;
+    if (!expected || (map.imported() && (!reference.load(base, model, options) || !reloadAsText(reference))))
+        return QStringLiteral("Zdroj rozložení nelze vytvořit.");
+    const auto preamble = "    include \"" + include + "\"\n"
+                          "    name[Group1] = \"" + escapedName + "\";\n";
+    const auto symbols = map.imported() ? differingSymbols(expected.get(), reference.base(), preamble)
+                                        : map.symbolsSource(changes, preamble);
+    if (symbols.isEmpty())
         return QStringLiteral("Zdroj rozložení nelze vytvořit.");
 
     QDomDocument registry;
@@ -76,7 +94,7 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
     layout.appendChild(config);
     list.appendChild(layout);
 
-    const auto definitions = map.typeDefinitions(changes);
+    const auto definitions = map.imported() ? customTypes(expected.get()) : map.typeDefinitions(changes);
     const auto rulesPath = root.filePath("rules/evdev");
     const auto typesPath = root.filePath("types/cachy_keyboard_types");
     QByteArray oldRules;
@@ -128,21 +146,26 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
     }
 
     const auto symbolsPath = root.filePath("symbols/" + id);
-    if (!writeFile(symbolsPath, source))
+    if (!writeFile(symbolsPath, symbols))
         return saveFailure(QStringLiteral("Soubor symbolů XKB nelze uložit."));
 
     KeyboardMap check;
-    const auto expected = changes.isEmpty() ? KeymapPtr(xkb_keymap_ref(map.base())) : map.compile(changes);
+    QStringList overridden;
     const Layout candidate{id, {}, name.trimmed()};
     const auto matches = [&] {
-        if (!expected || !check.load(candidate, model, options)
+        if (!check.load(candidate, model, options) || (map.imported() && !reloadAsText(check))
             || xkb_keymap_num_layouts(check.base()) != 1
             || QString::fromUtf8(xkb_keymap_layout_get_name(check.base(), 0)) != candidate.description)
             return false;
         for (auto code = xkb_keymap_min_keycode(expected.get()); code <= xkb_keymap_max_keycode(expected.get()); ++code) {
             if (const char *key = xkb_keymap_key_get_name(expected.get(), code)) {
-                if (keyLevels(expected.get(), key) != keyLevels(check.base(), key))
+                const auto levels = keyLevels(check.base(), key);
+                if (keyLevels(expected.get(), key) == levels)
+                    continue;
+                // XKB rules apply media keys and options after the layout, so the system version wins.
+                if (!map.imported() || levels != keyLevels(reference.base(), key))
                     return false;
+                overridden.append(QString::fromLatin1(key));
             }
         }
         return true;
@@ -156,5 +179,7 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
         return saveFailure(QStringLiteral("Uživatelský katalog XKB nelze uložit."));
     }
     saved = candidate;
+    if (systemKeys)
+        *systemKeys = overridden;
     return {};
 }

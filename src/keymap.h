@@ -29,6 +29,10 @@ QList<Layout> installedLayouts();
 QList<Level> keyLevels(xkb_keymap *map, const QByteArray &key);
 QByteArray symbolName(xkb_keysym_t symbol);
 QString symbolLabel(xkb_keysym_t symbol);
+// Symbols of a complete map that differ from the reference map, as one symbols section.
+QByteArray differingSymbols(xkb_keymap *map, xkb_keymap *reference, const QByteArray &preamble);
+// Definitions of the editor's own key types used by a complete map.
+QByteArray customTypes(xkb_keymap *map);
 bool parseSymbols(const QString &input, QList<xkb_keysym_t> &symbols);
 
 class KeyboardMap {
@@ -46,6 +50,7 @@ public:
     KeyboardMap();
     bool load(const Layout &layout, const QString &model, const QString &options);
     bool loadFile(const QByteArray &text);
+    bool imported() const { return !importedSource_.isEmpty(); }
     xkb_context *context() const { return context_.get(); }
     xkb_keymap *base() const { return base_.get(); }
     KeymapPtr compile(const Changes &changes) const;

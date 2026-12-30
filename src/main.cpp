@@ -428,10 +428,9 @@ private:
         const auto fileMap = layoutsBox_.itemData(index, FileMapRole);
         ready_ = index >= 0 && (fileMap.isValid() ? map_.loadFile(fileMap.toByteArray())
                                                  : map_.load(layouts_.at(index), model_, options_));
-        const bool canInstall = ready_ && !fileMap.isValid();
-        installButton_.setEnabled(canInstall);
-        activateButton_.setEnabled(canInstall);
-        replaceButton_.setEnabled(canInstall && layoutsBox_.itemData(index).isValid());
+        installButton_.setEnabled(ready_);
+        activateButton_.setEnabled(ready_);
+        replaceButton_.setEnabled(ready_ && layoutsBox_.itemData(index).isValid());
         if (!ready_) {
             status_.setText("Rozložení XKB se nepodařilo načíst.");
             refreshKeys();
@@ -751,7 +750,7 @@ private:
 
     void saveLayout(SaveAction action)
     {
-        if (!currentMap() || layoutsBox_.itemData(loadedIndex_, FileMapRole).isValid())
+        if (!currentMap())
             return;
         const auto base = layouts_.at(loadedIndex_);
         const bool replacing = action == SaveAction::Replace;
@@ -762,18 +761,25 @@ private:
                 return;
             replaceIndex = slot.toInt();
         }
+        const auto suggestedName = map_.imported()
+            ? QString::fromUtf8(xkb_keymap_layout_get_name(map_.base(), 0)) : base.description + " – vlastní";
         bool accepted = false;
         const auto name = QInputDialog::getText(this, replacing ? "Nahradit rozložení v KDE" : "Uložit nové rozložení",
                                                 "Název rozložení",
-                                                QLineEdit::Normal, base.description + " – vlastní", &accepted);
+                                                QLineEdit::Normal, suggestedName, &accepted);
         if (!accepted)
             return;
         Layout saved;
-        const auto error = saveUserLayout(map_, changes_, base, name, model_, options_, saved);
+        QStringList systemKeys;
+        const auto error = saveUserLayout(map_, changes_, base, name, model_, options_, saved, &systemKeys);
         if (!error.isEmpty()) {
             QMessageBox::warning(this, "Uložení rozložení", error);
             return;
         }
+        if (!systemKeys.isEmpty())
+            QMessageBox::information(this, "Uložení rozložení",
+                "Rozložení je uložené. Tyto klávesy se liší od souboru, protože je určuje systém: "
+                    + systemKeys.join(", "));
 
         changes_.clear();
         layouts_.append(saved);

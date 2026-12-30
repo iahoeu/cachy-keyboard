@@ -148,5 +148,39 @@ int main()
     xkb_state_update_key(originalGroup.get(), caps, XKB_KEY_DOWN);
     xkb_state_update_key(originalGroup.get(), caps, XKB_KEY_UP);
     CHECK(xkb_state_key_get_one_sym(originalGroup.get(), xkb_keymap_key_by_name(imported.base(), "AC01")) == XKB_KEY_A);
+
+    // An exported map must survive as a standalone layout, alone and next to another one.
+    CHECK(imported.loadFile(serialize(advancedMap.get())));
+    Layout restored;
+    QStringList systemKeys;
+    CHECK(saveUserLayout(imported, {}, {}, "Obnovené", "pc105", {}, restored, &systemKeys).isEmpty());
+    CHECK(systemKeys.isEmpty());
+    KeyboardMap reloaded;
+    CHECK(reloaded.load(restored, "pc105", {}));
+    CHECK(checkAdvanced(reloaded.base()));
+    CHECK(reloaded.load({"us," + restored.name, {}, {}}, "pc105", {}));
+    CHECK(checkAdvanced(reloaded.base(), 1));
+
+    // Edits made after the import are saved too.
+    auto restoredLevels = keyLevels(imported.base(), "AE02");
+    CHECK(parseSymbols("dead_grave", restoredLevels[3].symbols));
+    CHECK(saveUserLayout(imported, {{"AE02", restoredLevels}}, {}, "Upravené", "pc105", {}, restored).isEmpty());
+    CHECK(reloaded.load(restored, "pc105", {}));
+    CHECK(keyLevels(reloaded.base(), "AE02") == restoredLevels);
+    CHECK(checkAdvanced(reloaded.base()));
+
+    // Media keys come from the system after the layout and are reported instead of blocking the save.
+    auto mute = keyLevels(imported.base(), "MUTE");
+    CHECK(parseSymbols("F20", mute[0].symbols));
+    CHECK(saveUserLayout(imported, {{"MUTE", mute}}, {}, "Média", "pc105", {}, restored, &systemKeys).isEmpty());
+    CHECK(systemKeys == QStringList{"MUTE"});
+
+    // A registry without the editor's own types or rules, as after a clean installation.
+    QTemporaryDir clean;
+    CHECK(clean.isValid());
+    qputenv("XDG_CONFIG_HOME", clean.path().toUtf8());
+    CHECK(saveUserLayout(imported, {}, {}, "Obnovené", "pc105", {}, restored).isEmpty());
+    CHECK(reloaded.load(restored, "pc105", {}));
+    CHECK(checkAdvanced(reloaded.base()));
     return EXIT_SUCCESS;
 }

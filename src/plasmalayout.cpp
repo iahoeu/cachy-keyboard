@@ -87,7 +87,8 @@ PlasmaLayoutResult applyPlasmaLayout(const Layout &saved, const Layout &source, 
         return fail(QStringLiteral("Vybraná položka už neodpovídá nastavení KDE. Znovu ji načti."));
     }
     if (!replaceIndex && (names.isEmpty() || names == QStringList{QString()})) {
-        names = {source.name};
+        // An imported map has no source layout to keep next to the new one.
+        names = source.name.isEmpty() ? QStringList{} : QStringList{source.name};
         variants = {source.variant};
         labels.clear();
     }
@@ -127,12 +128,19 @@ PlasmaLayoutResult applyPlasmaLayout(const Layout &saved, const Layout &source, 
         const QDBusReply<uint> current = plasma.call("getLayout");
         return current.isValid() && current.value() == index;
     };
+    const auto writeList = [&](const char *key, const QStringList &values, KConfig::WriteConfigFlags flags) {
+        // KConfig encodes a list with one empty item as "\\0", which KWin takes for a variant name.
+        if (values == QStringList{QString()})
+            group.writeEntry(key, QString(), flags);
+        else
+            group.writeEntry(key, values, flags);
+    };
     const auto write = [&](KConfig::WriteConfigFlags flags) {
         group.writeEntry("Use", true, flags);
         group.writeEntry("LayoutList", names, flags);
-        group.writeEntry("VariantList", variants, flags);
+        writeList("VariantList", variants, flags);
         if (!replaceIndex) {
-            group.writeEntry("DisplayNames", labels, flags);
+            writeList("DisplayNames", labels, flags);
             if (loopCount > 0)
                 group.writeEntry("LayoutLoopCount", loopCount + 1, flags);
         }

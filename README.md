@@ -147,8 +147,12 @@ mapa zůstane v katalogu XKB.
 
 **Otevřít mapu XKB** načte dříve exportovaný soubor `.xkb`, pokud obsahuje
 úplnou mapu s jedním rozložením. Načtenou mapu můžeš upravit, vyzkoušet
-a znovu exportovat. Uložení do katalogu a aktivace v KDE jsou dostupné u map
-načtených z katalogu XKB.
+a znovu exportovat. Tlačítka **Uložit nové rozložení** a **Uložit a nastavit
+jako hlavní** z ní vytvoří samostatné rozložení, takže export slouží i jako
+záloha pro přenos do nové instalace. Původní rozložení na cílovém systému být
+nemusí. Multimediální klávesy a volby XKB určuje systém. Pokud se liší od
+souboru, editor je po uložení vypíše. Pravidla Compose export neobsahuje,
+zálohuj je zvlášť.
 
 ## Licence
 

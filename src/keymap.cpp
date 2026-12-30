@@ -126,6 +126,41 @@ QList<Level> keyLevels(xkb_keymap *map, const QByteArray &key)
     return result;
 }
 
+namespace {
+QStringList serializedStatements(xkb_keymap *map, const QString &pattern)
+{
+    const std::unique_ptr<char, decltype(&std::free)> text(
+        xkb_keymap_get_as_string(map, XKB_KEYMAP_FORMAT_TEXT_V1), std::free);
+    QStringList result;
+    auto matches = QRegularExpression(pattern, QRegularExpression::DotMatchesEverythingOption
+                                                   | QRegularExpression::MultilineOption)
+                       .globalMatch(QString::fromUtf8(text.get()));
+    while (matches.hasNext())
+        result.append(matches.next().captured().trimmed());
+    return result;
+}
+}
+
+QByteArray differingSymbols(xkb_keymap *map, xkb_keymap *reference, const QByteArray &preamble)
+{
+    const auto pattern = QStringLiteral(R"(^\s*(key\s+<|modifier_map\s).*?\};)");
+    const auto known = serializedStatements(reference, pattern);
+    QByteArray source = "default xkb_symbols \"edit\" {\n" + preamble;
+    for (const auto &statement : serializedStatements(map, pattern)) {
+        if (!known.contains(statement))
+            source += "    " + statement.toUtf8() + "\n";
+    }
+    return source + "};\n";
+}
+
+QByteArray customTypes(xkb_keymap *map)
+{
+    QByteArray result;
+    for (const auto &type : serializedStatements(map, QStringLiteral(R"(^\s*type\s+"CACHY_.*?\};)")))
+        result += type.toUtf8() + "\n";
+    return result;
+}
+
 KeyboardMap::KeyboardMap()
     : context_(xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES), xkb_context_unref)
 {

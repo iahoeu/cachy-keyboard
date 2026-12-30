@@ -34,13 +34,17 @@ plugin Qt Wayland.
 Ve veřejném [vydání na GitHubu](https://github.com/iahoeu/cachy-keyboard/releases)
 je `CachyKeyboard-0.1.2-x86_64.AppImage`, který používá systémové knihovny
 (`qt6-base`, `qt6-wayland`, `kconfig`, `libxkbcommon`, `xkeyboard-config`,
-`squashfuse`, `fuse2`). Zkopíruj soubor do složky na linuxovém souborovém
+`squashfuse`, `fuse2`). Potřebuje Qt 6.12+ a KConfig 6.33+, starší systém
+nejdřív aktualizuj příkazem `sudo pacman -Syu`. Zkopíruj soubor do složky na linuxovém souborovém
 systému, označ ho jako spustitelný a otevři.
 
 ```sh
 chmod +x CachyKeyboard-0.1.2-x86_64.AppImage
 ./CachyKeyboard-0.1.2-x86_64.AppImage
 ```
+
+Na Fedoře používá knihovna `squashfuse` FUSE 3, proto tam AppImage spusť
+s `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 Vlastní sestavení varianty se systémovými knihovnami na x86_64 (vyžaduje
 `squashfuse` a `fuse2`):

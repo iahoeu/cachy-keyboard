@@ -50,6 +50,11 @@ if [[ $bundle_qt == OFF ]]; then
     output_name="CachyKeyboard-${app_version}-x86_64.AppImage"
 fi
 
+# Release binaries must run on any x86-64 CPU, whatever the build host is tuned for.
+export CFLAGS="-march=x86-64 -mtune=generic" CXXFLAGS="-march=x86-64 -mtune=generic"
+# CachyOS start files mark every linked program as x86-64-v3 only, so drop that marker.
+drop_isa_marker() { objcopy --remove-section=.note.gnu.property "$1"; }
+
 cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DCACHY_APPIMAGE="$bundle_qt"
 cmake --build "$build_dir" --parallel
 ctest --test-dir "$build_dir" --output-on-failure
@@ -57,6 +62,7 @@ ctest --test-dir "$build_dir" --output-on-failure
 app_dir=$(mktemp -d "$build_dir/AppDir.XXXXXX")
 chmod 755 "$app_dir"
 cmake --install "$build_dir" --prefix "$app_dir/usr"
+drop_isa_marker "$app_dir/usr/bin/cachy-keyboard"
 install -m 755 "$source_dir/packaging/AppRun" "$app_dir/AppRun"
 install -m 644 "$source_dir/packaging/cachy-keyboard.desktop" "$app_dir"
 install -m 644 "$source_dir/packaging/cachy-keyboard.png" "$app_dir"
@@ -72,9 +78,10 @@ if [[ $bundle_qt == OFF ]]; then
     sed '/^  \.static : ALIGN(0x404)/,/^  }/d' "$runtime_dir/src/runtime/data_sections.ld" > "$runtime_dir/dynamic-sections.ld"
     # Arch/CachyOS libsquashfuse_ll links against libfuse.so.2, so link the runtime against fuse2 as well.
     read -r -a runtime_flags <<< "$(pkg-config --cflags --libs squashfuse squashfuse_ll fuse)"
-    cc -std=gnu99 -Os -D_FILE_OFFSET_BITS=64 "-DGIT_COMMIT=\"$runtime_revision\"" \
+    cc -std=gnu99 -Os -march=x86-64 -mtune=generic -D_FILE_OFFSET_BITS=64 "-DGIT_COMMIT=\"$runtime_revision\"" \
         -T "$runtime_dir/dynamic-sections.ld" "$runtime_dir/src/runtime/runtime.c" \
         "${runtime_flags[@]}" -o "$runtime_dir/runtime-x86_64"
+    drop_isa_marker "$runtime_dir/runtime-x86_64"
     printf 'AI\002' | dd of="$runtime_dir/runtime-x86_64" bs=1 count=3 seek=8 conv=notrunc status=none
     install -Dm644 "$runtime_dir/LICENSE" "$app_dir/usr/share/licenses/appimage-runtime/LICENSE"
     runtime_args=(--runtime-file "$runtime_dir/runtime-x86_64")

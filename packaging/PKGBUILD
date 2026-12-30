@@ -5,10 +5,13 @@ pkgdesc='Graphical XKB keyboard layout editor for KDE Plasma on Wayland'
 arch=('x86_64')
 url='https://github.com/iahoeu/cachy-keyboard'
 license=('MIT')
-depends=('qt6-base' 'qt6-wayland' 'kconfig' 'libxkbcommon' 'xkeyboard-config')
+depends=('qt6-base>=6.12' 'qt6-wayland' 'kconfig>=6.33' 'libxkbcommon' 'xkeyboard-config')
 makedepends=('cmake' 'pkgconf')
 
 build() {
+    # The published package must run on any x86-64 CPU, whatever makepkg.conf is tuned for.
+    export CFLAGS="$CFLAGS -march=x86-64 -mtune=generic"
+    export CXXFLAGS="$CXXFLAGS -march=x86-64 -mtune=generic"
     cmake -S "$startdir/.." -B "$srcdir/build" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
     cmake --build "$srcdir/build" --parallel
@@ -20,4 +23,6 @@ check() {
 
 package() {
     DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+    # CachyOS start files mark every linked program as x86-64-v3 only.
+    objcopy --remove-section=.note.gnu.property "$pkgdir/usr/bin/cachy-keyboard"
 }

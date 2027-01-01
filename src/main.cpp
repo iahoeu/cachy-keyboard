@@ -51,6 +51,7 @@
 #include <QTextCursor>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <xkbcommon/xkbcommon-compose.h>
 
@@ -88,7 +89,7 @@ const QList<QList<Key>> isoKeyboard{
      {"AB07"}, {"AB08"}, {"AB09"}, {"AB10"}, {"RTSH", 11},
      {nullptr, 8}, {"UP"}, {nullptr, 8}, {"KP1"}, {"KP2"}, {"KP3"}, {"KPEN", 4, 2}},
     {{"LCTL", 5}, {"LWIN", 5}, {"LALT", 5}, {"SPCE", 25}, {"RALT", 5}, {"RWIN", 5},
-     {"MENU", 5}, {"RCTL", 5}, {nullptr, 4}, {"LEFT"}, {"DOWN"}, {"RGHT"},
+     {"COMP", 5}, {"RCTL", 5}, {nullptr, 4}, {"LEFT"}, {"DOWN"}, {"RGHT"},
      {nullptr, 4}, {"KP0", 8}, {"KPDL"}},
 };
 
@@ -108,7 +109,7 @@ bool isModifierOrSystemKey(const QByteArray &name)
     static const QSet<QByteArray> keys{
         "ESC",  "FK01", "FK02", "FK03", "FK04", "FK05", "FK06", "FK07", "FK08", "FK09", "FK10", "FK11", "FK12",
         "PRSC", "SCLK", "PAUS", "BKSP", "INS",  "HOME", "PGUP", "TAB",  "RTRN", "DELE", "END",  "PGDN", "CAPS",
-        "LFSH", "RTSH", "UP",   "LCTL", "LWIN", "LALT", "SPCE", "RALT", "RWIN", "MENU", "RCTL", "LEFT", "DOWN",
+        "LFSH", "RTSH", "UP",   "LCTL", "LWIN", "LALT", "SPCE", "RALT", "RWIN", "COMP", "RCTL", "LEFT", "DOWN",
         "RGHT", "NMLK", "KPEN",
     };
     return keys.contains(name);
@@ -796,19 +797,22 @@ private:
                     grid->addWidget(button, row, column, key.height, key.width);
                     buttons_.insert(name, button);
 
-                    connect(button, &QAbstractButton::clicked, this, [this, name, isShift, isAltGr] {
+                    connect(button, &QAbstractButton::clicked, this, [this, button, name, isShift, isAltGr] {
                         if (isShift) {
                             setPreviewLayer(previewLayer_ ^ 1);
+                            showSelectHint(button);
                             return;
                         }
                         if (isAltGr) {
                             setPreviewLayer(previewLayer_ ^ 2);
+                            showSelectHint(button);
                             return;
                         }
                         if (name == "CAPS" && previewState_
                             && isCapsLockKey(currentMap(), xkb_keymap_key_by_name(currentMap(), "CAPS"))) {
                             toggleCapsLock(previewState_.get());
                             refreshKeyLabels();
+                            showSelectHint(button);
                             return;
                         }
                         selectKeyByName(name);
@@ -818,6 +822,13 @@ private:
                 column += key.width;
             }
         }
+    }
+
+    // Left click only toggles these keys, so tell the user how to select them.
+    static void showSelectHint(QWidget *button)
+    {
+        QToolTip::showText(button->mapToGlobal(QPoint(0, button->height() / 2)),
+                           "Pro výběr klávesy klikni pravým tlačítkem", button, button->rect(), 3000);
     }
 
     void selectKeyByName(const QByteArray &name)

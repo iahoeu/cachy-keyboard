@@ -25,7 +25,7 @@ struct WindowsLayout {
     QString klid;
     // False when only the language matched, e.g. for a custom layout DLL.
     bool exact = true;
-    // Installed by Cachy Keyboard, so it can be replaced or uninstalled.
+    // Installed by this program, so it can be replaced or uninstalled.
     bool cachy = false;
 };
 

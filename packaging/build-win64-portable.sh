@@ -11,7 +11,7 @@ out_dir=$(realpath -m "$2")
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 prefix=${MINGW_PREFIX:-/ucrt64}
 
-app_version=$(sed -n 's/^project(CachyKeyboard VERSION \([^ ]*\).*/\1/p' "$source_dir/CMakeLists.txt")
+app_version=$(sed -n 's/^project(IahoKeyboardTool VERSION \([^ ]*\).*/\1/p' "$source_dir/CMakeLists.txt")
 if [[ -z "$app_version" ]]; then
     echo "Could not determine project version from CMakeLists.txt." >&2
     exit 1
@@ -24,16 +24,16 @@ cmake --build "$build_dir" --parallel
 export XLOCALEDIR="$prefix/share/X11/locale"
 ctest --test-dir "$build_dir" --output-on-failure
 
-stage_dir="$out_dir/CachyKeyboard-${app_version}-win64-portable"
+stage_dir="$out_dir/IahoKeyboardTool-${app_version}-win64-portable"
 rm -rf "$stage_dir"
 mkdir -p "$stage_dir/share/X11"
 
-cp "$build_dir/cachy-keyboard.exe" "$source_dir/LICENSE" "$stage_dir/"
+cp "$build_dir/iaho-keyboard-tool.exe" "$source_dir/LICENSE" "$stage_dir/"
 cp -r "$prefix/share/X11/xkb" "$prefix/share/X11/locale" "$stage_dir/share/X11/"
 find "$stage_dir/share/X11/locale" -name Compose -exec sed -i 's|/usr/share/X11/locale/|%S/|g' {} +
 
 windeployqt=$(command -v windeployqt6 || command -v windeployqt-qt6 || command -v windeployqt)
-"$windeployqt" --no-translations --no-opengl-sw --no-system-d3d-compiler "$stage_dir/cachy-keyboard.exe"
+"$windeployqt" --no-translations --no-opengl-sw --no-system-d3d-compiler "$stage_dir/iaho-keyboard-tool.exe"
 
 # Copy transitive runtime DLLs from MSYS2 prefix (xkbcommon, libxml2, libstdc++, icu, etc.).
 while IFS= read -r dll; do

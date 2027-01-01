@@ -1,4 +1,5 @@
 #include "windll.h"
+#include "language.h"
 
 #include <QHash>
 #include <QSet>
@@ -272,7 +273,8 @@ bool buildTables(xkb_keymap *map, xkb_compose_table *compose, Tables &out, QStri
 {
     const std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> state(xkb_state_new(map), xkb_state_unref);
     if (!state) {
-        error = QStringLiteral("Nepodařilo se vytvořit stav XKB.");
+        error = L("Nepodařilo se vytvořit stav XKB.",
+            "The XKB state could not be created.");
         return false;
     }
     const auto shift = modMask(map, "Shift");
@@ -644,7 +646,7 @@ bool buildLayoutDlls(xkb_keymap *map, xkb_compose_table *compose, const QByteArr
                      LayoutDlls &dlls, QString &error)
 {
     if (!map) {
-        error = QStringLiteral("Není načtena žádná mapa klávesnice.");
+        error = L("Není načtena žádná mapa klávesnice.", "No keymap is loaded.");
         return false;
     }
     Tables tables;

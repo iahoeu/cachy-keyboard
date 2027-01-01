@@ -39,15 +39,15 @@ if [[ $(uname -m) != x86_64 || ! -x "$appimagetool" ]]; then
     exit 1
 fi
 
-app_version=$(sed -n 's/^project(CachyKeyboard VERSION \([^ ]*\).*/\1/p' "$source_dir/CMakeLists.txt")
+app_version=$(sed -n 's/^project(IahoKeyboardTool VERSION \([^ ]*\).*/\1/p' "$source_dir/CMakeLists.txt")
 if [[ -z "$app_version" ]]; then
     echo "Could not determine project version from CMakeLists.txt." >&2
     exit 1
 fi
 
-output_name=CachyKeyboard-x86_64.AppImage
+output_name=IahoKeyboardTool-x86_64.AppImage
 if [[ $bundle_qt == OFF ]]; then
-    output_name="CachyKeyboard-${app_version}-x86_64.AppImage"
+    output_name="IahoKeyboardTool-${app_version}-x86_64.AppImage"
 fi
 
 # Release binaries must run on any x86-64 CPU, whatever the build host is tuned for.
@@ -55,17 +55,17 @@ export CFLAGS="-march=x86-64 -mtune=generic" CXXFLAGS="-march=x86-64 -mtune=gene
 # CachyOS start files mark every linked program as x86-64-v3 only, so drop that marker.
 drop_isa_marker() { objcopy --remove-section=.note.gnu.property "$1"; }
 
-cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DCACHY_APPIMAGE="$bundle_qt"
+cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DIAHO_APPIMAGE="$bundle_qt"
 cmake --build "$build_dir" --parallel
 ctest --test-dir "$build_dir" --output-on-failure
 
 app_dir=$(mktemp -d "$build_dir/AppDir.XXXXXX")
 chmod 755 "$app_dir"
 cmake --install "$build_dir" --prefix "$app_dir/usr"
-drop_isa_marker "$app_dir/usr/bin/cachy-keyboard"
+drop_isa_marker "$app_dir/usr/bin/iaho-keyboard-tool"
 install -m 755 "$source_dir/packaging/AppRun" "$app_dir/AppRun"
-install -m 644 "$source_dir/packaging/cachy-keyboard.desktop" "$app_dir"
-install -m 644 "$source_dir/packaging/cachy-keyboard.png" "$app_dir"
+install -m 644 "$source_dir/packaging/iaho-keyboard-tool.desktop" "$app_dir"
+install -m 644 "$source_dir/packaging/iaho-keyboard-tool.png" "$app_dir"
 
 runtime_args=()
 if [[ $bundle_qt == OFF ]]; then

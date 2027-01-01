@@ -1,4 +1,5 @@
 #include "composerules.h"
+#include "language.h"
 
 #include <QDir>
 #include <QFile>
@@ -9,6 +10,7 @@
 #include <QStandardPaths>
 
 namespace {
+// The markers keep the name used before the rename, so existing blocks are still found.
 const QByteArray beginMarker = "# BEGIN Cachy Keyboard Compose";
 const QByteArray endMarker = "# END Cachy Keyboard Compose";
 
@@ -43,12 +45,14 @@ QString readComposeFile(const QString &path, ComposeFile &source)
             line.chop(1);
         if (line == beginMarker) {
             if (start >= 0)
-                return QStringLiteral("Soubor obsahuje opakovaný blok pravidel Cachy Keyboard.");
+                return L("Soubor obsahuje opakovaný blok pravidel Iaho Keyboard Tool.",
+                    "The file contains a repeated Iaho Keyboard Tool rule block.");
             start = offset;
             rulesStart = end + 1;
         } else if (line == endMarker) {
             if (start < 0 || rulesEnd >= 0)
-                return QStringLiteral("Soubor obsahuje neúplný blok pravidel Cachy Keyboard.");
+                return L("Soubor obsahuje neúplný blok pravidel Iaho Keyboard Tool.",
+                    "The file contains an incomplete Iaho Keyboard Tool rule block.");
             rulesEnd = offset;
             suffixStart = end + 1;
         }
@@ -58,7 +62,8 @@ QString readComposeFile(const QString &path, ComposeFile &source)
         source.prefix = text;
     } else {
         if (rulesEnd < 0)
-            return QStringLiteral("Soubor obsahuje neúplný blok pravidel Cachy Keyboard.");
+            return L("Soubor obsahuje neúplný blok pravidel Iaho Keyboard Tool.",
+                "The file contains an incomplete Iaho Keyboard Tool rule block.");
         source.prefix = text.first(start);
         source.rules = QString::fromUtf8(text.mid(rulesStart, rulesEnd - rulesStart)).trimmed();
         source.suffix = text.mid(suffixStart);
@@ -103,13 +108,15 @@ ComposeTable applyComposeRules(const QString &path, const QString &rules, const 
     const auto block = rules.trimmed().toUtf8();
     if (block.contains(beginMarker) || block.contains(endMarker)
         || rules.contains(QRegularExpression("^\\s*include\\b", QRegularExpression::MultilineOption))) {
-        error = QStringLiteral("Zadej sekvence Compose. Direktivu include nebo značky bloku sem nevkládej.");
+        error = L("Zadej sekvence Compose. Direktivu include nebo značky bloku sem nevkládej.",
+            "Enter Compose sequences. Do not use the include directive or the block markers here.");
         return empty;
     }
 
     QLockFile lock(path + ".cachy-keyboard.lock");
     if (save && (!QDir().mkpath(QFileInfo(path).absolutePath()) || !lock.tryLock())) {
-        error = QStringLiteral("Soubor Compose nelze zamknout pro zápis.");
+        error = L("Soubor Compose nelze zamknout pro zápis.",
+            "The Compose file cannot be locked for writing.");
         return empty;
     }
     ComposeFile source;
@@ -126,7 +133,8 @@ ComposeTable applyComposeRules(const QString &path, const QString &rules, const 
     const std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> context(
         xkb_context_new(XKB_CONTEXT_NO_FLAGS), xkb_context_unref);
     if (!context) {
-        error = QStringLiteral("Nelze načíst podporu Compose.");
+        error = L("Nelze načíst podporu Compose.",
+            "Compose support cannot be loaded.");
         return empty;
     }
     QString diagnostics;
@@ -138,7 +146,8 @@ ComposeTable applyComposeRules(const QString &path, const QString &rules, const 
     xkb_context_set_log_fn(context.get(), nullptr);
     xkb_context_set_user_data(context.get(), nullptr);
     if (!table || !diagnostics.isEmpty()) {
-        error = diagnostics.isEmpty() ? QStringLiteral("Pravidla Compose nelze načíst.") : diagnostics.trimmed();
+        error = diagnostics.isEmpty() ? L("Pravidla Compose nelze načíst.",
+            "The Compose rules cannot be loaded.") : diagnostics.trimmed();
         return empty;
     }
     if (save) {

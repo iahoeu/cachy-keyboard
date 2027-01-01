@@ -3,4 +3,4 @@ set -eu
 
 app_dir=$(dirname "$(readlink -f "$0")")
 export LD_LIBRARY_PATH="$app_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$app_dir/usr/bin/cachy-keyboard" "$@"
+exec "$app_dir/usr/bin/iaho-keyboard-tool" "$@"

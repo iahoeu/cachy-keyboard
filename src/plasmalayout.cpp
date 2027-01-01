@@ -1,4 +1,5 @@
 #include "plasmalayout.h"
+#include "language.h"
 
 #include <KConfig>
 #include <KConfigGroup>
@@ -54,11 +55,13 @@ PlasmaLayoutResult applyPlasmaLayout(const Layout &saved, const Layout &source, 
     plasma.setTimeout(800);
     const QDBusReply<uint> previous = plasma.call("getLayout");
     if (!previous.isValid())
-        return fail(QStringLiteral("Služba rozložení KDE není dostupná."));
+        return fail(L("Služba rozložení KDE není dostupná.",
+            "The KDE layout service is not available."));
 
     const auto previousList = layoutList(plasma);
     if (previousList.isEmpty())
-        return fail(QStringLiteral("Původní seznam rozložení KDE nelze načíst."));
+        return fail(L("Původní seznam rozložení KDE nelze načíst.",
+            "The original KDE layout list cannot be read."));
 
     KConfig config("kxkbrc", KConfig::NoGlobals);
     auto group = config.group("Layout");
@@ -66,7 +69,8 @@ PlasmaLayoutResult applyPlasmaLayout(const Layout &saved, const Layout &source, 
     QMap<QByteArray, QString> before;
     for (const auto *key : keys) {
         if (group.isEntryImmutable(key))
-            return fail(QStringLiteral("Nastavení rozložení KDE je uzamčeno."));
+            return fail(L("Nastavení rozložení KDE je uzamčeno.",
+                "The KDE layout settings are locked."));
         if (group.hasKey(key))
             before.insert(key, group.readEntry(key, QString()));
     }
@@ -79,12 +83,16 @@ PlasmaLayoutResult applyPlasmaLayout(const Layout &saved, const Layout &source, 
     const auto options = group.readEntry("ResetOldOptions", false)
         ? group.readEntry("Options", QString()).toUtf8() : qgetenv("XKB_DEFAULT_OPTIONS");
     if (options.contains('!'))
-        return fail(QStringLiteral("KDE má volby navázané na pořadí rozložení. Uživatelská mapa je uložená; pořadí uprav v Nastavení systému."));
+        return fail(L("KDE má volby navázané na pořadí rozložení. Uživatelská mapa je uložená; pořadí uprav v "
+            "Nastavení systému.",
+            "KDE has options tied to the order of layouts. The user keymap is saved; change the order in "
+            "System Settings."));
     const int index = replaceIndex.value_or(0);
     if (replaceIndex && (!group.readEntry("Use", false) || index < 0 || index >= names.size()
                          || names[index] != source.name || variants.value(index) != source.variant
                          || previousList.size() != names.size() || previousList[index].first != source.name)) {
-        return fail(QStringLiteral("Vybraná položka už neodpovídá nastavení KDE. Znovu ji načti."));
+        return fail(L("Vybraná položka už neodpovídá nastavení KDE. Znovu ji načti.",
+            "The selected entry no longer matches the KDE settings. Load it again."));
     }
     if (!replaceIndex && (names.isEmpty() || names == QStringList{QString()})) {
         // An imported map has no source layout to keep next to the new one.
@@ -112,7 +120,8 @@ PlasmaLayoutResult applyPlasmaLayout(const Layout &saved, const Layout &source, 
     const KeymapPtr candidate(context ? xkb_keymap_new_from_names(context.get(), &rules, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr);
     if (!candidate || xkb_keymap_num_layouts(candidate.get()) != names.size()
         || QString::fromUtf8(xkb_keymap_layout_get_name(candidate.get(), index)) != saved.description)
-        return fail(QStringLiteral("Navržený seznam rozložení KDE nelze zkompilovat."));
+        return fail(L("Navržený seznam rozložení KDE nelze zkompilovat.",
+            "The proposed KDE layout list cannot be compiled."));
 
     const auto sync = [&] {
 #if KCONFIG_VERSION >= QT_VERSION_CHECK(6, 33, 0)
@@ -162,37 +171,46 @@ PlasmaLayoutResult applyPlasmaLayout(const Layout &saved, const Layout &source, 
 
     if (!write(KConfig::Notify)) {
         const auto reverted = restore();
-        return fail(reverted ? QStringLiteral("Nastavení KDE nelze zapsat.")
-                             : QStringLiteral("Nastavení KDE nelze zapsat ani obnovit."));
+        return fail(reverted ? L("Nastavení KDE nelze zapsat.",
+            "The KDE settings cannot be written.")
+                             : L("Nastavení KDE nelze zapsat ani obnovit.",
+                                 "The KDE settings can be neither written nor restored."));
     }
     if (waitForLayout([&] {
             return layoutList(plasma).value(index) == std::pair{saved.name, saved.description} && select(uint(index));
         })) {
         if (confirm()) {
             if (replaceIndex && previous.value() != uint(index) && !select(previous.value())) {
-                return fail(restore() ? QStringLiteral("KDE nedokázalo přepnout zpět na dříve aktivní položku.")
-                                      : QStringLiteral("Původní nastavení KDE se nepodařilo obnovit."));
+                return fail(restore() ? L("KDE nedokázalo přepnout zpět na dříve aktivní položku.",
+                    "KDE could not switch back to the previously active entry.")
+                                      : L("Původní nastavení KDE se nepodařilo obnovit.",
+                                          "The original KDE settings could not be restored."));
             }
             return PlasmaLayoutResult::Active;
         }
         return restore() ? PlasmaLayoutResult::Restored
-                         : fail(QStringLiteral("Původní nastavení KDE se nepodařilo obnovit."));
+                         : fail(L("Původní nastavení KDE se nepodařilo obnovit.",
+                             "The original KDE settings could not be restored."));
     }
 
     if (!restore())
-        return fail(QStringLiteral("KDE rozložení nepotvrdilo a původní konfiguraci se nepodařilo obnovit."));
+        return fail(L("KDE rozložení nepotvrdilo a původní konfiguraci se nepodařilo obnovit.",
+            "KDE did not confirm the layout and the original configuration could not be restored."));
     if (!defer())
         return PlasmaLayoutResult::Restored;
     config.reparseConfiguration();
     for (const auto *key : keys) {
         if (group.hasKey(key) != before.contains(key)
             || (group.hasKey(key) && group.readEntry(key, QString()) != before.value(key))) {
-            return fail(QStringLiteral("Nastavení KDE se mezitím změnilo. Znovu načti vybranou položku."));
+            return fail(L("Nastavení KDE se mezitím změnilo. Znovu načti vybranou položku.",
+                "The KDE settings have changed in the meantime. Load the selected entry again."));
         }
     }
     if (write(KConfig::Normal))
         return PlasmaLayoutResult::Deferred;
     const auto reverted = restore();
-    return fail(reverted ? QStringLiteral("Nastavení pro příští přihlášení nelze zapsat.")
-                         : QStringLiteral("Nastavení pro příští přihlášení nelze zapsat ani obnovit."));
+    return fail(reverted ? L("Nastavení pro příští přihlášení nelze zapsat.",
+        "The settings for the next login cannot be written.")
+                         : L("Nastavení pro příští přihlášení nelze zapsat ani obnovit.",
+                             "The settings for the next login can be neither written nor restored."));
 }

@@ -1,6 +1,7 @@
 #include "composerules.h"
 #include "keycap.h"
 #include "keymap.h"
+#include "language.h"
 #include "theme.h"
 #ifndef Q_OS_WIN
 #include "plasmalayout.h"
@@ -153,6 +154,8 @@ QString keyboardLabel(xkb_keysym_t symbol)
 {
     if (isDeadKeysym(symbol))
         return deadKeyGlyph(symbol);
+    if (symbol == XKB_KEY_space)
+        return L("Mezerník", "Space");
     static const QMap<xkb_keysym_t, QString> legends{
         {XKB_KEY_Escape, QStringLiteral("Esc")},
         {XKB_KEY_Insert, QStringLiteral("Ins")},
@@ -175,7 +178,6 @@ QString keyboardLabel(xkb_keysym_t symbol)
         {XKB_KEY_Super_L, QStringLiteral("Super")},
         {XKB_KEY_Super_R, QStringLiteral("Super")},
         {XKB_KEY_Menu, QStringLiteral("Menu")},
-        {XKB_KEY_space, QStringLiteral("Mezerník")},
         {XKB_KEY_ISO_Level3_Shift, QStringLiteral("AltGr")},
         {XKB_KEY_Mode_switch, QStringLiteral("AltGr")},
         {XKB_KEY_Shift_L, QStringLiteral("Shift")},
@@ -226,8 +228,8 @@ QStringList displaySymbols(const QList<xkb_keysym_t> &symbols)
 
 QString friendlyModifierToken(const QString &token)
 {
-    if (token == QStringLiteral("Bez modifikátoru"))
-        return QStringLiteral("Základní");
+    if (token == L("Bez modifikátoru", "No modifier"))
+        return L("Základní", "Base");
     if (token == QStringLiteral("Mod5") || token == QStringLiteral("LevelThree"))
         return QStringLiteral("AltGr");
     if (token == QStringLiteral("Mod1"))
@@ -246,8 +248,8 @@ QString friendlyModifierToken(const QString &token)
 QStringList modifierPillsForLevel(const QString &rawModifiers)
 {
     const auto firstVariant = rawModifiers.split(QStringLiteral(" / ")).first().trimmed();
-    if (firstVariant == QStringLiteral("Bez modifikátoru"))
-        return {QStringLiteral("Základní")};
+    if (firstVariant == L("Bez modifikátoru", "No modifier"))
+        return {L("Základní", "Base")};
     QStringList pills;
     for (const auto &part : firstVariant.split('+'))
         pills.append(friendlyModifierToken(part.trimmed()));
@@ -257,20 +259,49 @@ QStringList modifierPillsForLevel(const QString &rawModifiers)
 QString czechChangesText(int count)
 {
     if (count == 1)
-        return QStringLiteral("1 změna");
+        return L("1 změna", "1 change");
     if (count >= 2 && count <= 4)
-        return QStringLiteral("%1 změny").arg(count);
-    return QStringLiteral("%1 změn").arg(count);
+        return L("%1 změny", "%1 changes").arg(count);
+    return L("%1 změn", "%1 changes").arg(count);
 }
 
 QSettings appSettings()
 {
 #ifdef Q_OS_WIN
-    return QSettings(QCoreApplication::applicationDirPath() + "/cachy-keyboard.ini", QSettings::IniFormat);
+    return QSettings(QCoreApplication::applicationDirPath() + "/iaho-keyboard-tool.ini", QSettings::IniFormat);
 #else
-    return QSettings("CachyKeyboard", "CachyKeyboard");
+    return QSettings("IahoKeyboardTool", "IahoKeyboardTool");
 #endif
 }
+
+// Takes over the settings saved before the rename. That version was only in Czech.
+void migrateSettings()
+{
+    auto settings = appSettings();
+    if (!settings.allKeys().isEmpty())
+        return;
+#ifdef Q_OS_WIN
+    const QSettings old(QCoreApplication::applicationDirPath() + "/cachy-keyboard.ini", QSettings::IniFormat);
+#else
+    const QSettings old("CachyKeyboard", "CachyKeyboard");
+#endif
+    const auto keys = old.allKeys();
+    for (const auto &key : keys)
+        settings.setValue(key, old.value(key));
+    if (!keys.isEmpty())
+        settings.setValue("language", "cs");
+}
+
+bool useEnglish()
+{
+    const auto language = appSettings().value("language", "system").toString();
+    if (language != "system")
+        return language != "cs";
+    return !QLocale::system().uiLanguages().value(0).startsWith("cs");
+}
+
+// Exit code that opens the window again in the newly selected language.
+constexpr int restartCode = 1000;
 
 xkb_keycode_t xkbKeyCode(const QKeyEvent *event)
 {
@@ -305,7 +336,7 @@ public:
     Editor()
     {
         setObjectName("editorRoot");
-        setWindowTitle("Cachy Keyboard");
+        setWindowTitle("Iaho Keyboard Tool");
         qApp->installEventFilter(this);
 
         themeMode_ = themeModeFromString(appSettings().value("themeMode", "system").toString());
@@ -324,73 +355,75 @@ public:
 
         layoutsBox_.setMinimumWidth(240);
         layoutsBox_.setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        layoutsBox_.setToolTip("Vybrané rozložení klávesnice");
+        layoutsBox_.setToolTip(L("Vybrané rozložení klávesnice", "Selected keyboard layout"));
         toolbar->addWidget(&layoutsBox_, 1);
 
         dirtyBadge_.setObjectName("dirtyBadge");
         dirtyBadge_.hide();
         toolbar->addWidget(&dirtyBadge_);
 
-        shapeBox_.addItem("ISO · plná", "iso-full");
+        shapeBox_.addItem(L("ISO · plná", "ISO · full"), "iso-full");
         shapeBox_.addItem("ISO · TKL", "iso-tkl");
-        shapeBox_.addItem("ANSI · plná", "ansi-full");
+        shapeBox_.addItem(L("ANSI · plná", "ANSI · full"), "ansi-full");
         shapeBox_.addItem("ANSI · TKL", "ansi-tkl");
         const auto preferredShape = appSettings().value("keyboardShape", "iso-full");
         shapeBox_.setCurrentIndex(qMax(0, shapeBox_.findData(preferredShape)));
-        shapeBox_.setToolTip("Fyzický tvar klávesnice");
+        shapeBox_.setToolTip(L("Fyzický tvar klávesnice", "Physical keyboard shape"));
         toolbar->addWidget(&shapeBox_);
 
         auto *fileButton = new QToolButton;
-        fileButton->setText("Soubor ▾");
+        fileButton->setText(L("Soubor ▾", "File ▾"));
         fileButton->setPopupMode(QToolButton::InstantPopup);
         auto *fileMenu = new QMenu(fileButton);
-        auto *openAction = fileMenu->addAction("Otevřít mapu XKB…");
-        auto *exportXkbAction = fileMenu->addAction("Exportovat mapu XKB…");
-        auto *exportKlcAction = fileMenu->addAction("Exportovat pro Windows (.klc)…");
+        auto *openAction = fileMenu->addAction(L("Otevřít mapu XKB…", "Open XKB keymap…"));
+        auto *exportXkbAction = fileMenu->addAction(L("Exportovat mapu XKB…", "Export XKB keymap…"));
+        auto *exportKlcAction = fileMenu->addAction(L("Exportovat pro Windows (.klc)…", "Export for Windows (.klc)…"));
         fileButton->setMenu(fileMenu);
         toolbar->addWidget(fileButton);
 
 #ifdef Q_OS_WIN
         winActivateButton_.setObjectName("portableButton");
-        winActivateButton_.setToolTip("Dočasně aktivovat upravené rozložení v celém systému Windows");
+        winActivateButton_.setToolTip(L("Dočasně aktivovat upravené rozložení v celém systému Windows",
+            "Temporarily use the edited layout in all of Windows"));
         toolbar->addWidget(&winActivateButton_);
 
         winInstallButton_.setObjectName("primaryButton");
         toolbar->addWidget(&winInstallButton_);
 #else
         activateButton_.setObjectName("primaryButton");
-        activateButton_.setText("Nastavit v KDE…");
+        activateButton_.setText(L("Nastavit v KDE…", "Set in KDE…"));
         toolbar->addWidget(&activateButton_);
 #endif
 
         auto *moreButton = new QToolButton;
         moreButton->setObjectName("ghostButton");
         moreButton->setText("⋯");
-        moreButton->setToolTip("Další akce a nastavení motivu");
+        moreButton->setToolTip(L("Další akce a nastavení motivu", "More actions and appearance"));
         moreButton->setPopupMode(QToolButton::InstantPopup);
         auto *moreMenu = new QMenu(moreButton);
 #ifdef Q_OS_WIN
-        winUninstallAction_ = moreMenu->addAction("Odinstalovat z Windows");
+        winUninstallAction_ = moreMenu->addAction(L("Odinstalovat z Windows", "Uninstall from Windows"));
         connect(winUninstallAction_, &QAction::triggered, this, [this] { uninstallFromWindows(); });
 #else
-        installAction_ = moreMenu->addAction("Uložit nové rozložení…");
-        replaceAction_ = moreMenu->addAction("Nahradit vybrané rozložení v KDE…");
+        installAction_ = moreMenu->addAction(L("Uložit nové rozložení…", "Save as new layout…"));
+        replaceAction_ = moreMenu->addAction(L("Nahradit vybrané rozložení v KDE…",
+            "Replace selected layout in KDE…"));
         connect(installAction_, &QAction::triggered, this, [this] { saveLayout(SaveAction::Install); });
         connect(replaceAction_, &QAction::triggered, this, [this] { saveLayout(SaveAction::Replace); });
 #endif
         moreMenu->addSeparator();
-        resetAllAction_ = moreMenu->addAction("Vrátit všechny změny");
+        resetAllAction_ = moreMenu->addAction(L("Vrátit všechny změny", "Revert all changes"));
         resetAllAction_->setEnabled(false);
         connect(resetAllAction_, &QAction::triggered, this, [this] { resetAllChanges(); });
 
         moreMenu->addSeparator();
-        auto *themeMenu = moreMenu->addMenu("Motiv vzhledu");
+        auto *themeMenu = moreMenu->addMenu(L("Motiv vzhledu", "Theme"));
         auto *themeGroup = new QActionGroup(themeMenu);
         themeGroup->setExclusive(true);
         const QList<QPair<QString, ThemeMode>> themeOptions{
-            {"Podle systému", ThemeMode::System},
-            {"Tmavý (Iaho)", ThemeMode::Dark},
-            {"Světlý (Iaho)", ThemeMode::Light},
+            {L("Podle systému", "Follow system"), ThemeMode::System},
+            {L("Tmavý (Iaho)", "Dark (Iaho)"), ThemeMode::Dark},
+            {L("Světlý (Iaho)", "Light (Iaho)"), ThemeMode::Light},
         };
         for (const auto &opt : themeOptions) {
             auto *act = themeMenu->addAction(opt.first);
@@ -399,6 +432,33 @@ public:
             themeGroup->addAction(act);
             connect(act, &QAction::triggered, this, [this, mode = opt.second] { setThemeMode(mode); });
         }
+
+        auto *languageMenu = moreMenu->addMenu("Jazyk / Language");
+        auto *languageGroup = new QActionGroup(languageMenu);
+        const auto language = appSettings().value("language", "system").toString();
+        const QList<QPair<QString, QString>> languageOptions{
+            {L("Podle systému", "Follow system"), "system"}, {"Čeština", "cs"}, {"English", "en"}};
+        for (const auto &opt : languageOptions) {
+            auto *act = languageMenu->addAction(opt.first);
+            act->setCheckable(true);
+            act->setChecked(language == opt.second);
+            act->setData(opt.second);
+            languageGroup->addAction(act);
+        }
+        connect(languageGroup, &QActionGroup::triggered, this, [this, languageGroup, language](QAction *chosen) {
+            if (chosen->data() == language)
+                return;
+            if (!changes_.isEmpty()
+                && QMessageBox::question(this, L("Rozpracované úpravy", "Unsaved edits"),
+                       L("Změnit jazyk a zahodit rozpracované úpravy?", "Change the language and discard the unsaved edits?"),
+                       QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+                for (auto *act : languageGroup->actions())
+                    act->setChecked(act->data() == language);
+                return;
+            }
+            appSettings().setValue("language", chosen->data());
+            QCoreApplication::exit(restartCode);
+        });
         moreButton->setMenu(moreMenu);
         toolbar->addWidget(moreButton);
 
@@ -422,7 +482,7 @@ public:
         layerLayout->setSpacing(2);
         auto *layerGroup = new QButtonGroup(this);
         layerGroup->setExclusive(true);
-        const QStringList layerNames{"Základní", "Shift", "AltGr", "Shift + AltGr"};
+        const QStringList layerNames{L("Základní", "Base"), "Shift", "AltGr", "Shift + AltGr"};
         for (int i = 0; i < layerNames.size(); ++i) {
             auto *btn = new QPushButton(layerNames[i]);
             btn->setObjectName("layerTab");
@@ -457,9 +517,9 @@ public:
             item->addWidget(lbl);
             legendLayout->addLayout(item);
         };
-        addLegend(legendSelectedSwatch_, "Vybraná");
-        addLegend(legendDirtyDot_, "Upravená");
-        addLegend(legendDeadDot_, "Mrtvá");
+        addLegend(legendSelectedSwatch_, L("Vybraná", "Selected"));
+        addLegend(legendDirtyDot_, L("Upravená", "Edited"));
+        addLegend(legendDeadDot_, L("Mrtvá", "Dead"));
         stageBar->addLayout(legendLayout);
 
         stageLayout->addLayout(stageBar);
@@ -493,11 +553,12 @@ public:
         inspTitleCol->setSpacing(2);
         auto *inspTitleRow = new QHBoxLayout;
         inspTitleRow->setSpacing(6);
-        auto *keyTitle = new QLabel("Klávesa");
+        auto *keyTitle = new QLabel(L("Klávesa", "Key"));
         keyTitle->setObjectName("panelTitle");
         keysBox_.setMinimumWidth(88);
         keysBox_.setMaximumWidth(116);
-        keysBox_.setToolTip("Vybrat libovolnou klávesu podle kódu XKB");
+        keysBox_.setToolTip(L("Vybrat libovolnou klávesu podle kódu XKB",
+            "Select any key by its XKB code"));
         inspTitleRow->addWidget(keyTitle);
         inspTitleRow->addWidget(&keysBox_);
         inspTitleRow->addStretch();
@@ -509,14 +570,17 @@ public:
 
         auto *roleButton = new QPushButton("Role…");
         roleButton->setObjectName("smallButton");
-        roleButton->setToolTip("Nastavit roli modifikátoru pro tuto klávesu");
-        auto *comboButton = new QPushButton("+ Kombinace");
+        roleButton->setToolTip(L("Nastavit roli modifikátoru pro tuto klávesu",
+            "Set the modifier role of this key"));
+        auto *comboButton = new QPushButton(L("+ Kombinace", "+ Combination"));
         comboButton->setObjectName("smallButton");
-        comboButton->setToolTip("Přidat vlastní kombinaci modifikátorů");
+        comboButton->setToolTip(L("Přidat vlastní kombinaci modifikátorů",
+            "Add a custom modifier combination"));
         resetKeyButton_.setObjectName("ghostButton");
         resetKeyButton_.setText("↺");
         resetKeyButton_.setFixedSize(28, 28);
-        resetKeyButton_.setToolTip("Vrátit tuto klávesu na výchozí mapování");
+        resetKeyButton_.setToolTip(L("Vrátit tuto klávesu na výchozí mapování",
+            "Restore the default mapping of this key"));
         resetKeyButton_.hide();
         inspHeader->addWidget(roleButton);
         inspHeader->addWidget(comboButton);
@@ -547,20 +611,22 @@ public:
         pgHeader->setSpacing(8);
         auto *pgTitleCol = new QVBoxLayout;
         pgTitleCol->setSpacing(2);
-        auto *pgTitle = new QLabel("Zkouška rozložení");
+        auto *pgTitle = new QLabel(L("Zkouška rozložení", "Layout test"));
         pgTitle->setObjectName("panelTitle");
-        auto *pgSub = new QLabel("Piš fyzickou klávesnicí nebo klikni ▶ u úrovně");
+        auto *pgSub = new QLabel(L("Piš fyzickou klávesnicí nebo klikni ▶ u úrovně",
+            "Type on your keyboard or click ▶ next to a level"));
         pgSub->setObjectName("mutedLabel");
         pgTitleCol->addWidget(pgTitle);
         pgTitleCol->addWidget(pgSub);
         pgHeader->addLayout(pgTitleCol, 1);
 
-        auto *clearButton = new QPushButton("Vymazat");
+        auto *clearButton = new QPushButton(L("Vymazat", "Clear"));
         clearButton->setObjectName("ghostButton");
         pgHeader->addWidget(clearButton, 0, Qt::AlignTop);
         pgLayout->addLayout(pgHeader);
 
-        preview_.setPlaceholderText("Piš sem fyzickou klávesnicí a vyzkoušej upravené znaky i Compose…");
+        preview_.setPlaceholderText(L("Piš sem fyzickou klávesnicí a vyzkoušej upravené znaky i Compose…",
+            "Type here to try the edited characters and Compose…"));
         preview_.setAttribute(Qt::WA_InputMethodEnabled, false);
         preview_.setMinimumHeight(96);
         pgLayout->addWidget(&preview_, 1);
@@ -569,7 +635,7 @@ public:
         traceCard->setObjectName("traceCard");
         auto *traceLayout = new QHBoxLayout(traceCard);
         traceLayout->setContentsMargins(10, 7, 10, 7);
-        auto *traceTitle = new QLabel("Poslední vstup");
+        auto *traceTitle = new QLabel(L("Poslední vstup", "Last input"));
         traceTitle->setObjectName("mutedLabel");
         lastTraceLabel_.setObjectName("traceMono");
         lastTraceLabel_.setText("—");
@@ -580,8 +646,8 @@ public:
 
         auto *composeRow = new QHBoxLayout;
         composeStatusLabel_.setObjectName("mutedLabel");
-        composeStatusLabel_.setText("Compose: připraveno");
-        auto *composeButton = new QPushButton("Pravidla Compose…");
+        composeStatusLabel_.setText(L("Compose: připraveno", "Compose: ready"));
+        auto *composeButton = new QPushButton(L("Pravidla Compose…", "Compose rules…"));
         composeButton->setObjectName("smallButton");
         composeRow->addWidget(&composeStatusLabel_, 1);
         composeRow->addWidget(composeButton);
@@ -787,10 +853,12 @@ private:
                     const bool isShift = (name == "LFSH" || name == "RTSH");
                     const bool isAltGr = (name == "RALT");
                     if (name == "CAPS") {
-                        button->setToolTip("CAPS — klik: přepnout Caps Lock · pravý klik: upravit klávesu");
+                        button->setToolTip(L("CAPS — klik: přepnout Caps Lock · pravý klik: upravit klávesu",
+                            "CAPS — click: toggle Caps Lock · right click: edit key"));
                     } else if (isShift || isAltGr) {
                         button->setToolTip(QString::fromLatin1(name)
-                                           + " — klik: přepnout vrstvu · pravý klik: upravit klávesu");
+                                           + L(" — klik: přepnout vrstvu · pravý klik: upravit klávesu",
+                                               " — click: switch layer · right click: edit key"));
                     } else {
                         button->setToolTip(QString::fromLatin1(name));
                     }
@@ -828,7 +896,8 @@ private:
     static void showSelectHint(QWidget *button)
     {
         QToolTip::showText(button->mapToGlobal(QPoint(0, button->height() / 2)),
-                           "Pro výběr klávesy klikni pravým tlačítkem", button, button->rect(), 3000);
+                           L("Pro výběr klávesy klikni pravým tlačítkem",
+                               "Right-click to select this key"), button, button->rect(), 3000);
     }
 
     void selectKeyByName(const QByteArray &name)
@@ -889,7 +958,7 @@ private:
                 }
             }
             layouts_.append(configured);
-            const auto prefix = uint(i) == activeIndex ? "Aktivní · " : "V KDE · ";
+            const auto prefix = uint(i) == activeIndex ? L("Aktivní · ", "Active · ") : L("V KDE · ", "In KDE · ");
             layoutsBox_.addItem(prefix + layoutLabel(configured), i);
             if (configured.name == preferred || (preferred.isEmpty() && uint(i) == activeIndex))
                 selected = layoutsBox_.count() - 1;
@@ -908,7 +977,7 @@ private:
                     break;
                 }
             }
-            const auto prefix = i == activeIndex ? "Aktivní · " : "Ve Windows · ";
+            const auto prefix = i == activeIndex ? L("Aktivní · ", "Active · ") : L("Ve Windows · ", "In Windows · ");
             const auto selectable = preferred.isEmpty() ? i == activeIndex : preferred == configured[i].klid;
             if (!configured[i].exact) {
                 // A custom layout DLL has no XKB counterpart: read its own tables.
@@ -928,7 +997,8 @@ private:
                 qWarning("%s", qPrintable(error));
             }
             const auto label = configured[i].exact ? layoutLabel(layout)
-                : configured[i].windowsName + " (vlastní rozložení Windows, otevře se " + layoutLabel(layout) + ")";
+                : configured[i].windowsName + L(" (vlastní rozložení Windows, otevře se ",
+                    " (custom Windows layout, opens as ") + layoutLabel(layout) + ")";
             layouts_.append(layout);
             layoutsBox_.addItem(prefix + label);
             layoutsBox_.setItemData(layoutsBox_.count() - 1, configured[i].klid, KlidRole);
@@ -957,26 +1027,28 @@ private:
 
     bool canDiscardChanges()
     {
-        return changes_.isEmpty() || QMessageBox::question(this, "Rozpracované úpravy",
-            "Otevřít jiné rozložení a zahodit rozpracované úpravy?",
+        return changes_.isEmpty() || QMessageBox::question(this, L("Rozpracované úpravy", "Unsaved edits"),
+            L("Otevřít jiné rozložení a zahodit rozpracované úpravy?",
+                "Open another layout and discard the unsaved edits?"),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
     }
 
     void openMap()
     {
-        const auto path = QFileDialog::getOpenFileName(this, "Otevřít mapu XKB", {}, "Mapa XKB (*.xkb)");
+        const auto path = QFileDialog::getOpenFileName(this, L("Otevřít mapu XKB", "Open XKB keymap"), {}, L("Mapa XKB (*.xkb)", "XKB keymap (*.xkb)"));
         if (path.isEmpty())
             return;
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
-            QMessageBox::warning(this, "Otevření mapy XKB", file.errorString());
+            QMessageBox::warning(this, L("Otevření mapy XKB", "Open XKB keymap"), file.errorString());
             return;
         }
         const auto text = file.readAll();
         KeyboardMap candidate;
         if (file.error() != QFileDevice::NoError || !candidate.loadFile(text)) {
-            QMessageBox::warning(this, "Otevření mapy XKB",
-                                 "Soubor musí obsahovat úplnou mapu XKB s jedním rozložením.");
+            QMessageBox::warning(this, L("Otevření mapy XKB", "Open XKB keymap"),
+                                 L("Soubor musí obsahovat úplnou mapu XKB s jedním rozložením.",
+                                     "The file must contain a complete XKB keymap with a single layout."));
             return;
         }
         if (!canDiscardChanges())
@@ -1016,7 +1088,7 @@ private:
 #ifdef Q_OS_WIN
         const bool isCachy = layoutsBox_.itemData(index, CachyLayoutRole).toBool();
         winInstallButton_.setEnabled(ready_);
-        winInstallButton_.setText(isCachy ? "Aktualizovat ve Windows" : "Nainstalovat do Windows…");
+        winInstallButton_.setText(isCachy ? L("Aktualizovat ve Windows", "Update in Windows") : L("Nainstalovat do Windows…", "Install to Windows…"));
         winActivateButton_.setEnabled(ready_);
         if (winUninstallAction_)
             winUninstallAction_->setEnabled(isCachy);
@@ -1034,7 +1106,8 @@ private:
                     .arg((ready_ ? theme_.activeDot : theme_.dirty).name()));
         }
         if (!ready_) {
-            status_.setText("Rozložení XKB se nepodařilo načíst.");
+            status_.setText(L("Rozložení XKB se nepodařilo načíst.",
+                "The XKB layout could not be loaded."));
             refreshKeys();
             return;
         }
@@ -1055,7 +1128,7 @@ private:
             const int defaultIdx = keysBox_.findData(QByteArray("AE03"));
             keysBox_.setCurrentIndex(defaultIdx >= 0 ? defaultIdx : qMax(0, keysBox_.findData(QByteArray("AC01"))));
         }
-        status_.setText("Rozložení načteno.");
+        status_.setText(L("Rozložení načteno.", "Layout loaded."));
         refreshKeys();
     }
 
@@ -1249,9 +1322,9 @@ private:
             if (!lvl.symbols.isEmpty())
                 ++filled;
         }
-        const QString kind = isModifierOrSystemKey(key) ? QStringLiteral("Systémová / modifikátor")
-                                                        : QStringLiteral("Běžná klávesa");
-        keyMetaLabel_.setText(QStringLiteral("%1 · %2 z %3 úrovní").arg(kind).arg(filled).arg(levels.size()));
+        const QString kind = isModifierOrSystemKey(key) ? L("Systémová / modifikátor", "System / modifier")
+                                                        : L("Běžná klávesa", "Regular key");
+        keyMetaLabel_.setText(L("%1 · %2 z %3 úrovní", "%1 · %2 of %3 levels").arg(kind).arg(filled).arg(levels.size()));
 
         const auto customIndices = changes_.value(key).combinations.values();
 
@@ -1280,7 +1353,7 @@ private:
                 }
                 auto *pill = new QLabel(pills[p]);
                 pill->setObjectName("modPill");
-                pill->setProperty("plain", pills.size() == 1 && pills[0] == QStringLiteral("Základní"));
+                pill->setProperty("plain", pills.size() == 1 && pills[0] == L("Základní", "Base"));
                 modLayout->addWidget(pill);
             }
             modLayout->addStretch();
@@ -1300,7 +1373,8 @@ private:
             const QString initialText = displaySymbols(level.symbols).join(", ");
             auto *input = new QLineEdit(initialText);
             input->setObjectName("levelInput");
-            input->setPlaceholderText("znak nebo XKB symbol (např. č, dead_caron)");
+            input->setPlaceholderText(L("znak nebo XKB symbol (např. č, dead_caron)",
+                "character or XKB symbol (e.g. č, dead_caron)"));
             rowLayout->addWidget(input, 1);
 
             // Live glyph preview while typing (without compiling XKB on every keystroke)
@@ -1331,7 +1405,8 @@ private:
             auto *testBtn = new QPushButton("▶");
             testBtn->setObjectName("ghostButton");
             testBtn->setFixedSize(26, 26);
-            testBtn->setToolTip("Vložit výstup této úrovně do zkoušky rozložení");
+            testBtn->setToolTip(L("Vložit výstup této úrovně do zkoušky rozložení",
+                "Insert the output of this level into the layout test"));
             connect(testBtn, &QPushButton::clicked, this, [this, i] { previewLevelAt(i); });
             rowLayout->addWidget(testBtn);
 
@@ -1340,7 +1415,7 @@ private:
                 auto *removeBtn = new QPushButton("×");
                 removeBtn->setObjectName("ghostButton");
                 removeBtn->setFixedSize(26, 26);
-                removeBtn->setToolTip("Odebrat tuto vlastní kombinaci");
+                removeBtn->setToolTip(L("Odebrat tuto vlastní kombinaci", "Remove this custom combination"));
                 connect(removeBtn, &QPushButton::clicked, this, [this, i] { removeCombinationAt(i); });
                 rowLayout->addWidget(removeBtn);
             }
@@ -1358,7 +1433,8 @@ private:
 
         QList<xkb_keysym_t> symbols;
         if (!parseSymbols(text, symbols)) {
-            status_.setText("Zadej jeden znak, název symbolu XKB nebo prázdnou hodnotu.");
+            status_.setText(L("Zadej jeden znak, název symbolu XKB nebo prázdnou hodnotu.",
+                "Enter one character, an XKB symbol name or nothing."));
             QTimer::singleShot(0, this, [this] { showLevels(); });
             return;
         }
@@ -1378,25 +1454,27 @@ private:
         if (candidate.isEmpty()) {
             changes_.clear();
             edited_.reset();
-            status_.setText(QStringLiteral("Klávesa %1 obnovena.").arg(QString::fromLatin1(key)));
+            status_.setText(L("Klávesa %1 obnovena.", "Key %1 restored.").arg(QString::fromLatin1(key)));
             refreshKeys();
             return;
         }
-        applyEdits(std::move(candidate), QStringLiteral("Klávesa %1 obnovena.").arg(QString::fromLatin1(key)));
+        applyEdits(std::move(candidate), L("Klávesa %1 obnovena.", "Key %1 restored.").arg(QString::fromLatin1(key)));
     }
 
     void resetAllChanges()
     {
         if (changes_.isEmpty())
             return;
-        if (QMessageBox::question(this, "Vrátit všechny změny",
-                                  "Zahodit všechny neuložené úpravy v aktuálním rozložení?",
+        if (QMessageBox::question(this, L("Vrátit všechny změny", "Revert all changes"),
+                                  L("Zahodit všechny neuložené úpravy v aktuálním rozložení?",
+                                      "Discard all unsaved edits of the current layout?"),
                                   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
             return;
         }
         changes_.clear();
         edited_.reset();
-        status_.setText("Všechny změny vráceny na výchozí rozložení.");
+        status_.setText(L("Všechny změny vráceny na výchozí rozložení.",
+            "All changes reverted to the original layout."));
         refreshKeys();
     }
 
@@ -1406,7 +1484,7 @@ private:
         if (!currentMap() || key.isEmpty())
             return;
         QDialog dialog(this);
-        dialog.setWindowTitle("Vlastní kombinace");
+        dialog.setWindowTitle(L("Vlastní kombinace", "Custom combination"));
         QVBoxLayout layout(&dialog);
         QGridLayout modifiers;
         layout.addLayout(&modifiers);
@@ -1419,7 +1497,8 @@ private:
             boxes.append(box);
         }
         QLineEdit output;
-        output.setPlaceholderText("Výstup – znak nebo název symbolu XKB");
+        output.setPlaceholderText(L("Výstup – znak nebo název symbolu XKB",
+            "Output – character or XKB symbol name"));
         layout.addWidget(&output);
         QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         layout.addWidget(&buttons);
@@ -1435,7 +1514,8 @@ private:
         QList<xkb_keysym_t> symbols;
         auto candidate = changes_;
         if (!parseSymbols(output.text(), symbols) || !map_.assignCombination(candidate, key, mask, symbols)) {
-            status_.setText("Vyber aspoň jeden modifikátor a platný výstup pro běžnou klávesu.");
+            status_.setText(L("Vyber aspoň jeden modifikátor a platný výstup pro běžnou klávesu.",
+                "Select at least one modifier and a valid output for a regular key."));
             return;
         }
         applyEdits(std::move(candidate));
@@ -1446,10 +1526,11 @@ private:
         const auto key = keysBox_.currentData().toByteArray();
         auto candidate = changes_;
         if (!currentMap() || !map_.removeCombination(candidate, key, row)) {
-            status_.setText("Tuto kombinaci nelze odebrat.");
+            status_.setText(L("Tuto kombinaci nelze odebrat.",
+                "This combination cannot be removed."));
             return;
         }
-        applyEdits(std::move(candidate), "Vlastní kombinace odebrána.");
+        applyEdits(std::move(candidate), L("Vlastní kombinace odebrána.", "Custom combination removed."));
     }
 
     void editModifier()
@@ -1458,8 +1539,9 @@ private:
         if (!currentMap() || key.isEmpty())
             return;
         bool accepted = false;
-        const auto role = QInputDialog::getItem(this, "Role modifikátoru",
-            "Nová role nahradí dosavadní výstupy této klávesy.",
+        const auto role = QInputDialog::getItem(this, L("Role modifikátoru", "Modifier role"),
+            L("Nová role nahradí dosavadní výstupy této klávesy.",
+                "The new role replaces the current outputs of this key."),
             {"Shift", "Control", "Alt", "AltGr", "Super", "Caps Lock", "Num Lock"}, 0, false, &accepted);
         if (!accepted)
             return;
@@ -1468,11 +1550,12 @@ private:
             applyEdits(std::move(candidate));
     }
 
-    void applyEdits(KeyboardMap::Changes candidate, const QString &message = QStringLiteral("Rozložení upraveno."))
+    void applyEdits(KeyboardMap::Changes candidate, const QString &message = L("Rozložení upraveno.", "Layout edited."))
     {
         auto compiled = map_.compile(candidate);
         if (!compiled) {
-            status_.setText("Tuto změnu nelze zkompilovat pro vybrané rozložení.");
+            status_.setText(L("Tuto změnu nelze zkompilovat pro vybrané rozložení.",
+                "This change cannot be compiled for the selected layout."));
             QTimer::singleShot(0, this, [this] { showLevels(); });
             return;
         }
@@ -1492,41 +1575,45 @@ private:
         QString savedRules;
         const auto readError = readComposeRules(path, savedRules);
         if (!readError.isEmpty()) {
-            QMessageBox::warning(this, "Pravidla Compose", readError);
+            QMessageBox::warning(this, L("Pravidla Compose", "Compose rules"), readError);
             return;
         }
         QDialog dialog(this);
-        dialog.setWindowTitle("Vlastní pravidla Compose");
+        dialog.setWindowTitle(L("Vlastní pravidla Compose", "Custom Compose rules"));
         QVBoxLayout layout(&dialog);
-        QLabel help("Každé pravidlo zadej na samostatný řádek, například <Multi_key> <c> <k> : \"✓\".");
+        QLabel help(L("Každé pravidlo zadej na samostatný řádek, například <Multi_key> <c> <k> : \"✓\".",
+            "Enter each rule on its own line, for example <Multi_key> <c> <k> : \"✓\"."));
         help.setWordWrap(true);
         layout.addWidget(&help);
         QPlainTextEdit rules(composeDraft_.value_or(savedRules));
         layout.addWidget(&rules);
         QDialogButtonBox buttons(QDialogButtonBox::Cancel);
-        auto *preview = buttons.addButton("Vyzkoušet v editoru", QDialogButtonBox::ActionRole);
-        auto *save = buttons.addButton("Uložit pro uživatele…", QDialogButtonBox::ActionRole);
+        auto *preview = buttons.addButton(L("Vyzkoušet v editoru", "Try in the editor"), QDialogButtonBox::ActionRole);
+        auto *save = buttons.addButton(L("Uložit pro uživatele…", "Save for this user…"), QDialogButtonBox::ActionRole);
         layout.addWidget(&buttons);
         connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         const auto apply = [&](bool persist) {
-            if (persist && QMessageBox::question(&dialog, "Uložit pravidla Compose",
-                "Zapsat vlastní pravidla do uživatelského souboru?\n" + path,
+            if (persist && QMessageBox::question(&dialog, L("Uložit pravidla Compose", "Save Compose rules"),
+                L("Zapsat vlastní pravidla do uživatelského souboru?\n",
+                    "Write the custom rules to the user file?\n") + path,
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
                 return;
             QString error;
             const auto draft = rules.toPlainText();
             const auto table = applyComposeRules(path, draft, composeLocale_, persist, error);
             if (!table) {
-                QMessageBox::warning(&dialog, "Pravidla Compose", error);
+                QMessageBox::warning(&dialog, L("Pravidla Compose", "Compose rules"), error);
                 return;
             }
             compose_.reset(xkb_compose_state_new(table.get(), XKB_COMPOSE_STATE_NO_FLAGS));
             composeDraft_ = persist ? std::nullopt : std::optional<QString>(draft);
             dialog.accept();
             preview_.setFocus();
-            composeStatusLabel_.setText(persist ? "Compose: uloženo" : "Compose: zkušební pravidla");
-            status_.setText(persist ? "Pravidla Compose byla uložena. Ostatní aplikace může být potřeba spustit znovu."
-                                    : "Zkušební pravidla Compose jsou připravena v editoru.");
+            composeStatusLabel_.setText(persist ? L("Compose: uloženo", "Compose: saved") : L("Compose: zkušební pravidla", "Compose: trial rules"));
+            status_.setText(persist ? L("Pravidla Compose byla uložena. Ostatní aplikace může být potřeba spustit znovu.",
+                "Compose rules saved. Other applications may need a restart.")
+                                    : L("Zkušební pravidla Compose jsou připravena v editoru.",
+                                        "The trial Compose rules are ready in the editor."));
         };
         connect(preview, &QPushButton::clicked, &dialog, [&] { apply(false); });
         connect(save, &QPushButton::clicked, &dialog, [&] { apply(true); });
@@ -1540,7 +1627,7 @@ private:
             xkb_compose_state_reset(compose_.get());
         preview_.clear();
         lastTraceLabel_.setText("—");
-        composeStatusLabel_.setText("Compose: připraveno");
+        composeStatusLabel_.setText(L("Compose: připraveno", "Compose: ready"));
     }
 
     void previewLevelAt(int row)
@@ -1580,8 +1667,8 @@ private:
             case XKB_KEY_BackSpace:
                 if (compose_ && xkb_compose_state_get_status(compose_.get()) == XKB_COMPOSE_COMPOSING) {
                     xkb_compose_state_reset(compose_.get());
-                    composeStatusLabel_.setText("Compose: zrušeno");
-                    status_.setText("Sekvence Compose zrušena.");
+                    composeStatusLabel_.setText(L("Compose: zrušeno", "Compose: cancelled"));
+                    status_.setText(L("Sekvence Compose zrušena.", "Compose sequence cancelled."));
                     return true;
                 }
                 if (symbols[0] == XKB_KEY_BackSpace) {
@@ -1640,25 +1727,28 @@ private:
                 return;
             switch (xkb_compose_state_get_status(compose_.get())) {
             case XKB_COMPOSE_COMPOSING:
-                composeStatusLabel_.setText("Compose: čeká na další klávesu…");
-                status_.setText("Compose čeká na další klávesu. Esc sekvenci zruší.");
+                composeStatusLabel_.setText(L("Compose: čeká na další klávesu…",
+                    "Compose: waiting for the next key…"));
+                status_.setText(L("Compose čeká na další klávesu. Esc sekvenci zruší.",
+                    "Compose is waiting for the next key. Esc cancels the sequence."));
                 return;
             case XKB_COMPOSE_COMPOSED: {
                 QByteArray result(xkb_compose_state_get_utf8(compose_.get(), nullptr, 0) + 1, '\0');
                 xkb_compose_state_get_utf8(compose_.get(), result.data(), result.size());
                 preview_.insertPlainText(QString::fromUtf8(result.constData()));
                 xkb_compose_state_reset(compose_.get());
-                composeStatusLabel_.setText("Compose: připraveno");
-                status_.setText("Sekvence Compose dokončena.");
+                composeStatusLabel_.setText(L("Compose: připraveno", "Compose: ready"));
+                status_.setText(L("Sekvence Compose dokončena.", "Compose sequence finished."));
                 return;
             }
             case XKB_COMPOSE_CANCELLED:
-                composeStatusLabel_.setText("Compose: bez pravidla");
-                status_.setText("Sekvence nemá pravidlo Compose.");
+                composeStatusLabel_.setText(L("Compose: bez pravidla", "Compose: no rule"));
+                status_.setText(L("Sekvence nemá pravidlo Compose.",
+                    "The sequence has no Compose rule."));
                 xkb_compose_state_reset(compose_.get());
                 break;
             case XKB_COMPOSE_NOTHING:
-                composeStatusLabel_.setText("Compose: připraveno");
+                composeStatusLabel_.setText(L("Compose: připraveno", "Compose: ready"));
                 break;
             }
         }
@@ -1684,10 +1774,10 @@ private:
             replaceIndex = slot.toInt();
         }
         const auto suggestedName = map_.imported()
-            ? QString::fromUtf8(xkb_keymap_layout_get_name(map_.base(), 0)) : base.description + " – vlastní";
+            ? QString::fromUtf8(xkb_keymap_layout_get_name(map_.base(), 0)) : base.description + L(" – vlastní", " – custom");
         bool accepted = false;
-        const auto name = QInputDialog::getText(this, replacing ? "Nahradit rozložení v KDE" : "Uložit nové rozložení",
-                                                "Název rozložení",
+        const auto name = QInputDialog::getText(this, replacing ? L("Nahradit rozložení v KDE", "Replace layout in KDE") : L("Uložit nové rozložení", "Save as new layout"),
+                                                L("Název rozložení", "Layout name"),
                                                 QLineEdit::Normal, suggestedName, &accepted);
         if (!accepted)
             return;
@@ -1695,12 +1785,13 @@ private:
         QStringList systemKeys;
         const auto error = saveUserLayout(map_, changes_, base, name, model_, options_, saved, &systemKeys);
         if (!error.isEmpty()) {
-            QMessageBox::warning(this, "Uložení rozložení", error);
+            QMessageBox::warning(this, L("Uložení rozložení", "Save layout"), error);
             return;
         }
         if (!systemKeys.isEmpty())
-            QMessageBox::information(this, "Uložení rozložení",
-                "Rozložení je uložené. Tyto klávesy se liší od souboru, protože je určuje systém: "
+            QMessageBox::information(this, L("Uložení rozložení", "Save layout"),
+                L("Rozložení je uložené. Tyto klávesy se liší od souboru, protože je určuje systém: ",
+                    "The layout is saved. These keys differ from the file because the system defines them: ")
                     + systemKeys.join(", "));
 
         changes_.clear();
@@ -1708,41 +1799,50 @@ private:
         layoutsBox_.addItem(layoutLabel(saved));
         layoutsBox_.setCurrentIndex(layouts_.size() - 1);
         updateDirtyIndicators();
-        status_.setText("Nové rozložení je v uživatelském katalogu XKB.");
+        status_.setText(L("Nové rozložení je v uživatelském katalogu XKB.",
+            "The new layout is in the user XKB catalog."));
         if (action == SaveAction::Install)
             return;
         QString activationError;
         const auto result = applyPlasmaLayout(saved, base, replaceIndex, [this, replacing] {
-            QMessageBox box(QMessageBox::Question, replacing ? "Nahrazení rozložení" : "Hlavní rozložení",
-                            "Ponechat nové rozložení? Původní rozložení se obnoví za 15 sekund.",
+            QMessageBox box(QMessageBox::Question, replacing ? L("Nahrazení rozložení", "Replace layout") : L("Hlavní rozložení", "Main layout"),
+                            L("Ponechat nové rozložení? Původní rozložení se obnoví za 15 sekund.",
+                                "Keep the new layout? The previous layout returns in 15 seconds."),
                             QMessageBox::Yes | QMessageBox::No, this);
-            box.button(QMessageBox::Yes)->setText("Ponechat");
-            box.button(QMessageBox::No)->setText("Vrátit");
+            box.button(QMessageBox::Yes)->setText(L("Ponechat", "Keep"));
+            box.button(QMessageBox::No)->setText(L("Vrátit", "Revert"));
             box.setDefaultButton(QMessageBox::No);
             QTimer::singleShot(15000, &box, [&box] { box.done(QMessageBox::No); });
             return box.exec() == QMessageBox::Yes;
         }, [this, replacing] {
-            return QMessageBox::question(this, "Použít po přihlášení",
-                replacing ? "KDE nové rozložení v této relaci nenačetlo. Nahradit položku od příštího přihlášení?"
-                          : "KDE nové rozložení v této relaci nenačetlo. Nastavit ho jako hlavní od příštího přihlášení?",
+            return QMessageBox::question(this, L("Použít po přihlášení", "Apply after login"),
+                replacing ? L("KDE nové rozložení v této relaci nenačetlo. Nahradit položku od příštího přihlášení?",
+                    "KDE did not load the new layout in this session. Replace the entry from the next login?")
+                          : L("KDE nové rozložení v této relaci nenačetlo. Nastavit ho jako hlavní od příštího přihlášení?",
+                              "KDE did not load the new layout in this session. Make it the main layout from the next login?"),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
         }, activationError);
         populateLayouts(saved.name);
         load(layoutsBox_.currentIndex());
         switch (result) {
         case PlasmaLayoutResult::Active:
-            status_.setText(replacing ? "Vybraná položka v KDE byla nahrazena."
-                                      : "Rozložení je aktivní a nastavené jako hlavní v KDE.");
+            status_.setText(replacing ? L("Vybraná položka v KDE byla nahrazena.",
+                "The selected entry in KDE has been replaced.")
+                                      : L("Rozložení je aktivní a nastavené jako hlavní v KDE.",
+                                          "The layout is active and set as the main layout in KDE."));
             break;
         case PlasmaLayoutResult::Deferred:
-            status_.setText(replacing ? "Nahrazení se použije po příštím přihlášení."
-                                      : "Hlavní rozložení se použije po příštím přihlášení.");
+            status_.setText(replacing ? L("Nahrazení se použije po příštím přihlášení.",
+                "The replacement takes effect after the next login.")
+                                      : L("Hlavní rozložení se použije po příštím přihlášení.",
+                                          "The main layout takes effect after the next login."));
             break;
         case PlasmaLayoutResult::Restored:
-            status_.setText("Původní nastavení KDE bylo obnoveno. Nové rozložení je uložené.");
+            status_.setText(L("Původní nastavení KDE bylo obnoveno. Nové rozložení je uložené.",
+                "The previous KDE settings were restored. The new layout is saved."));
             break;
         case PlasmaLayoutResult::Failed:
-            QMessageBox::warning(this, "Nastavení rozložení", activationError);
+            QMessageBox::warning(this, L("Nastavení rozložení", "Layout settings"), activationError);
             break;
         }
 #endif
@@ -1752,7 +1852,7 @@ private:
     {
         if (!currentMap())
             return;
-        const auto path = QFileDialog::getSaveFileName(this, "Exportovat mapu XKB", {}, "Mapa XKB (*.xkb)");
+        const auto path = QFileDialog::getSaveFileName(this, L("Exportovat mapu XKB", "Export XKB keymap"), {}, L("Mapa XKB (*.xkb)", "XKB keymap (*.xkb)"));
         if (path.isEmpty())
             return;
         const std::unique_ptr<char, decltype(&std::free)> data(
@@ -1760,17 +1860,17 @@ private:
         QSaveFile file(path);
         if (!data || !file.open(QIODevice::WriteOnly)
             || file.write(data.get()) != qint64(qstrlen(data.get())) || !file.commit()) {
-            status_.setText("Mapu se nepodařilo uložit.");
+            status_.setText(L("Mapu se nepodařilo uložit.", "The keymap could not be saved."));
             return;
         }
-        status_.setText("Mapa XKB uložena.");
+        status_.setText(L("Mapa XKB uložena.", "XKB keymap saved."));
     }
 
     void exportKlc()
     {
         if (!currentMap())
             return;
-        const auto path = QFileDialog::getSaveFileName(this, "Exportovat pro Windows (.klc)", {},
+        const auto path = QFileDialog::getSaveFileName(this, L("Exportovat pro Windows (.klc)", "Export for Windows (.klc)"), {},
                                                        "Windows Keyboard Layout (*.klc)");
         if (path.isEmpty())
             return;
@@ -1782,7 +1882,8 @@ private:
             QMessageBox::warning(this, "Export .klc", error);
             return;
         }
-        status_.setText("Rozložení uloženo do souboru .klc pro Windows.");
+        status_.setText(L("Rozložení uloženo do souboru .klc pro Windows.",
+            "Layout saved to a .klc file for Windows."));
     }
 
 #ifdef Q_OS_WIN
@@ -1794,7 +1895,8 @@ private:
             winActivateButton_.setProperty("active", false);
             winActivateButton_.style()->unpolish(&winActivateButton_);
             winActivateButton_.style()->polish(&winActivateButton_);
-            status_.setText("Portable rozložení ve Windows zastaveno.");
+            status_.setText(L("Portable rozložení ve Windows zastaveno.",
+                "The portable layout in Windows is stopped."));
             return;
         }
         if (!currentMap())
@@ -1802,14 +1904,15 @@ private:
         QString error;
         auto *composeTable = compose_ ? xkb_compose_state_get_compose_table(compose_.get()) : nullptr;
         if (!winHook_.start(currentMap(), composeTable, error)) {
-            QMessageBox::warning(this, "Aktivace ve Windows", error);
+            QMessageBox::warning(this, L("Aktivace ve Windows", "Activate in Windows"), error);
             return;
         }
-        winActivateButton_.setText("● Portable aktivní");
+        winActivateButton_.setText(L("● Portable aktivní", "● Portable active"));
         winActivateButton_.setProperty("active", true);
         winActivateButton_.style()->unpolish(&winActivateButton_);
         winActivateButton_.style()->polish(&winActivateButton_);
-        status_.setText("Portable rozložení je aktivní v celém systému Windows (dokud okno běží).");
+        status_.setText(L("Portable rozložení je aktivní v celém systému Windows (dokud okno běží).",
+            "The portable layout is active in all of Windows (while this window runs)."));
     }
 
     void installInWindows()
@@ -1822,14 +1925,15 @@ private:
         auto name = QString::fromUtf8(xkb_keymap_layout_get_name(currentMap(), 0));
         if (!replacing) {
             if (!map_.imported())
-                name = layouts_.value(loadedIndex_).description + " (Cachy)";
+                name = layouts_.value(loadedIndex_).description + " (Iaho)";
             bool accepted = false;
-            name = QInputDialog::getText(this, "Nainstalovat do Windows", "Název rozložení ve Windows",
+            name = QInputDialog::getText(this, L("Nainstalovat do Windows", "Install to Windows"), L("Název rozložení ve Windows", "Layout name in Windows"),
                                          QLineEdit::Normal, name, &accepted).simplified();
             if (!accepted || name.isEmpty())
                 return;
-        } else if (QMessageBox::question(this, "Nainstalovat do Windows",
-                       "Nahradit nainstalované rozložení „" + name + "“ upravenou verzí?")
+        } else if (QMessageBox::question(this, L("Nainstalovat do Windows", "Install to Windows"),
+                       L("Nahradit nainstalované rozložení „",
+                           "Replace the installed layout “") + name + L("“ upravenou verzí?", "” with the edited version?"))
                    != QMessageBox::Yes) {
             return;
         }
@@ -1841,33 +1945,37 @@ private:
         auto *composeTable = compose_ ? xkb_compose_state_get_compose_table(compose_.get()) : nullptr;
         if (!buildLayoutDlls(currentMap(), composeTable, "cachy.dll", dlls, error)
             || !installWindowsLayout(dlls, name, language, klid, error)) {
-            QMessageBox::warning(this, "Nainstalovat do Windows", error);
+            QMessageBox::warning(this, L("Nainstalovat do Windows", "Install to Windows"), error);
             return;
         }
         changes_.clear();
         populateLayouts(klid);
         load(layoutsBox_.currentIndex());
-        status_.setText(replacing ? "Rozložení je ve Windows nahrazené. Programy, které ho už používají, "
-                                    "uvidí změnu po přepnutí rozložení nebo po odhlášení."
-                                  : "Rozložení je nainstalované a přidané do seznamu rozložení Windows.");
+        status_.setText(replacing ? L("Rozložení je ve Windows nahrazené. Programy, které ho už používají, uvidí změnu po přepnutí "
+            "rozložení nebo po odhlášení.",
+            "The layout in Windows has been replaced. Programs already using it see the change after you "
+            "switch layouts or sign out.")
+                                  : L("Rozložení je nainstalované a přidané do seznamu rozložení Windows.",
+                                      "The layout is installed and added to the Windows layout list."));
     }
 
     void uninstallFromWindows()
     {
         const auto klid = layoutsBox_.itemData(loadedIndex_, KlidRole).toString();
         if (!layoutsBox_.itemData(loadedIndex_, CachyLayoutRole).toBool() || klid.isEmpty()
-            || QMessageBox::question(this, "Odinstalovat z Windows",
-                   "Odebrat rozložení " + layoutsBox_.itemText(loadedIndex_) + " ze systému Windows?")
+            || QMessageBox::question(this, L("Odinstalovat z Windows", "Uninstall from Windows"),
+                   L("Odebrat rozložení ", "Remove the layout ") + layoutsBox_.itemText(loadedIndex_) + L(" ze systému Windows?", " from Windows?"))
                    != QMessageBox::Yes)
             return;
         QString error;
         if (!uninstallWindowsLayout(klid, error)) {
-            QMessageBox::warning(this, "Odinstalovat z Windows", error);
+            QMessageBox::warning(this, L("Odinstalovat z Windows", "Uninstall from Windows"), error);
             return;
         }
         populateLayouts();
         load(layoutsBox_.currentIndex());
-        status_.setText("Rozložení je odinstalované. Soubor DLL se smaže nejpozději po restartu.");
+        status_.setText(L("Rozložení je odinstalované. Soubor DLL se smaže nejpozději po restartu.",
+            "The layout is uninstalled. Its DLL file is deleted at the latest after a restart."));
     }
 #endif
 
@@ -1912,11 +2020,11 @@ private:
     QAction *resetAllAction_ = nullptr;
 #ifdef Q_OS_WIN
     QPushButton winActivateButton_{"Portable"};
-    QPushButton winInstallButton_{"Nainstalovat do Windows…"};
+    QPushButton winInstallButton_{L("Nainstalovat do Windows…", "Install to Windows…")};
     QAction *winUninstallAction_ = nullptr;
     WindowsHookController winHook_;
 #else
-    QPushButton activateButton_{"Nastavit v KDE…"};
+    QPushButton activateButton_{L("Nastavit v KDE…", "Set in KDE…")};
     QAction *installAction_ = nullptr;
     QAction *replaceAction_ = nullptr;
 #endif
@@ -1954,12 +2062,18 @@ int main(int argc, char **argv)
         }
     }
 #endif
-    Editor window;
-    window.resize(1180, 740);
-    window.show();
-    if (app.arguments().contains("--smoke-test")) {
-        app.processEvents();
-        return window.loaded() ? EXIT_SUCCESS : EXIT_FAILURE;
-    }
-    return app.exec();
+    migrateSettings();
+    int result = 0;
+    do {
+        englishUi = useEnglish();
+        Editor window;
+        window.resize(1180, 740);
+        window.show();
+        if (app.arguments().contains("--smoke-test")) {
+            app.processEvents();
+            return window.loaded() ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        result = app.exec();
+    } while (result == restartCode);
+    return result;
 }

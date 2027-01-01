@@ -1,4 +1,5 @@
 #include "keymap.h"
+#include "language.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -114,9 +115,9 @@ QList<Level> keyLevels(xkb_keymap *map, const QByteArray &key)
                 if (masks[i] & (xkb_mod_mask_t{1} << mod))
                     modifiers.append(QString::fromLatin1(xkb_keymap_mod_get_name(map, mod)));
             }
-            combinations.append(modifiers.isEmpty() ? QStringLiteral("Bez modifikátoru") : modifiers.join('+'));
+            combinations.append(modifiers.isEmpty() ? L("Bez modifikátoru", "No modifier") : modifiers.join('+'));
         }
-        row.modifiers = combinations.isEmpty() ? QStringLiteral("Nedostupná úroveň") : combinations.join(" / ");
+        row.modifiers = combinations.isEmpty() ? L("Nedostupná úroveň", "Unavailable level") : combinations.join(" / ");
         const xkb_keysym_t *symbols = nullptr;
         const int length = xkb_keymap_key_get_syms_by_level(map, code, 0, level, &symbols);
         for (int i = 0; i < length; ++i)

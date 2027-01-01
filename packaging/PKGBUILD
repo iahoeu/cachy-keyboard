@@ -1,10 +1,13 @@
-pkgname=cachy-keyboard
-pkgver=0.2.1
+pkgname=iaho-keyboard-tool
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Graphical XKB keyboard layout editor for KDE Plasma on Wayland'
 arch=('x86_64')
-url='https://github.com/iahoeu/cachy-keyboard'
+url='https://github.com/iahoeu/iaho-keyboard-tool'
 license=('MIT')
+# The project was renamed in 0.3.0.
+conflicts=('cachy-keyboard')
+replaces=('cachy-keyboard')
 depends=('qt6-base>=6.12' 'qt6-wayland' 'kconfig>=6.33' 'libxkbcommon' 'xkeyboard-config')
 makedepends=('cmake' 'pkgconf')
 
@@ -24,5 +27,5 @@ check() {
 package() {
     DESTDIR="$pkgdir" cmake --install "$srcdir/build"
     # CachyOS start files mark every linked program as x86-64-v3 only.
-    objcopy --remove-section=.note.gnu.property "$pkgdir/usr/bin/cachy-keyboard"
+    objcopy --remove-section=.note.gnu.property "$pkgdir/usr/bin/iaho-keyboard-tool"
 }

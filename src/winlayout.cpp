@@ -1,4 +1,5 @@
 #include "winlayout.h"
+#include "language.h"
 
 #include <QDir>
 #include <QFile>
@@ -121,16 +122,16 @@ QString klcCell(xkb_state *state, xkb_keycode_t keycode, xkb_mod_mask_t mods)
 bool exportKlcFile(xkb_keymap *map, const QString &path, const QString &layoutName, QString &error)
 {
     if (!map) {
-        error = QStringLiteral("Není načtena žádná mapa klávesnice.");
+        error = L("Není načtena žádná mapa klávesnice.", "No keymap is loaded.");
         return false;
     }
 
     QString out;
     QTextStream s(&out);
     const auto safeName = layoutName.simplified().left(32);
-    s << "KBD\tCachyKbd\t\"" << safeName << "\"\r\n\r\n"
-      << "COPYRIGHT\t\"Cachy Keyboard\"\r\n"
-      << "COMPANY\t\"Cachy Keyboard\"\r\n"
+    s << "KBD\tIahoKbd\t\"" << safeName << "\"\r\n\r\n"
+      << "COPYRIGHT\t\"Iaho Keyboard Tool\"\r\n"
+      << "COMPANY\t\"Iaho Keyboard Tool\"\r\n"
       << "LOCALENAME\t\"en-US\"\r\n"
       << "LOCALEID\t\"00000409\"\r\n"
       << "VERSION\t1.0\r\n\r\n"
@@ -150,7 +151,8 @@ bool exportKlcFile(xkb_keymap *map, const QString &path, const QString &layoutNa
     const auto altGr = modMask(map, "Mod5");
     const std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> state(xkb_state_new(map), xkb_state_unref);
     if (!state) {
-        error = QStringLiteral("Nepodařilo se vytvořit stav XKB.");
+        error = L("Nepodařilo se vytvořit stav XKB.",
+            "The XKB state could not be created.");
         return false;
     }
     for (const auto &entry : klcMappings) {
@@ -188,7 +190,7 @@ bool exportKlcFile(xkb_keymap *map, const QString &path, const QString &layoutNa
 
 #ifdef Q_OS_WIN
 namespace {
-// Registry value that marks layouts installed by Cachy Keyboard.
+// Registry value that marks layouts installed by this program. It keeps the name used before the rename.
 const QString cachyMarker = QStringLiteral("Cachy Keyboard");
 const QString layoutsKey = QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts");
 
@@ -382,7 +384,8 @@ QByteArray windowsLayoutKeymap(const QString &klid, QString &error)
                              QSettings::NativeFormat);
     const auto file = registry.value("Layout File").toString();
     if (file.isEmpty() || file.contains('/') || file.contains('\\')) {
-        error = QStringLiteral("Rozložení %1 nemá v registru platný soubor DLL.").arg(klid);
+        error = L("Rozložení %1 nemá v registru platný soubor DLL.",
+            "The layout %1 has no valid DLL file in the registry.").arg(klid);
         return {};
     }
     return layoutDllKeymap(file, registry.value("Layout Text").toString(), error);
@@ -395,7 +398,7 @@ QByteArray layoutDllKeymap(const QString &file, QString name, QString &error)
     const auto native = QDir::toNativeSeparators(file);
     const auto library = LoadLibraryExW(reinterpret_cast<LPCWSTR>(native.utf16()), nullptr, flags);
     if (!library) {
-        error = QStringLiteral("Soubor %1 nelze načíst.").arg(file);
+        error = L("Soubor %1 nelze načíst.", "The file %1 cannot be read.").arg(file);
         return {};
     }
     using Descriptor = const KbdTables *(*)();
@@ -403,7 +406,8 @@ QByteArray layoutDllKeymap(const QString &file, QString name, QString &error)
     const auto *tables = descriptor ? descriptor() : nullptr;
     if (!tables || !tables->charModifiers || !tables->vkToWcharTable || !tables->vscToVk) {
         FreeLibrary(library);
-        error = QStringLiteral("Soubor %1 není rozložení klávesnice Windows.").arg(file);
+        error = L("Soubor %1 není rozložení klávesnice Windows.",
+            "The file %1 is not a Windows keyboard layout.").arg(file);
         return {};
     }
     const auto keys = dllKeys(tables);
@@ -424,7 +428,8 @@ QByteArray layoutDllKeymap(const QString &file, QString name, QString &error)
     const std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> context(
         xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES), xkb_context_unref);
     if (!context) {
-        error = QStringLiteral("Nepodařilo se vytvořit kontext XKB.");
+        error = L("Nepodařilo se vytvořit kontext XKB.",
+            "The XKB context could not be created.");
         return {};
     }
     const QByteArray symbols = altGr ? "pc+us+inet(evdev)+level3(ralt_switch)" : "pc+us+inet(evdev)";
@@ -441,7 +446,8 @@ QByteArray layoutDllKeymap(const QString &file, QString name, QString &error)
     };
     const auto reference = compileText(keymapText({}));
     if (!reference) {
-        error = QStringLiteral("Základní mapu XKB nelze sestavit.");
+        error = L("Základní mapu XKB nelze sestavit.",
+            "The base XKB keymap cannot be compiled.");
         return {};
     }
     name.remove('"').remove('\\');
@@ -452,7 +458,8 @@ QByteArray layoutDllKeymap(const QString &file, QString name, QString &error)
     }
     const auto keymap = compileText(keymapText(body));
     if (!keymap) {
-        error = QStringLiteral("Z rozložení %1 se nepodařilo sestavit mapu XKB.").arg(file);
+        error = L("Z rozložení %1 se nepodařilo sestavit mapu XKB.",
+            "No XKB keymap could be built from the layout %1.").arg(file);
         return {};
     }
     const std::unique_ptr<char, decltype(&std::free)> text(
@@ -638,14 +645,15 @@ bool WindowsHookController::start(xkb_keymap *map, xkb_compose_table *composeTab
 {
     stop();
     if (!map) {
-        error = QStringLiteral("Není načtena žádná mapa klávesnice.");
+        error = L("Není načtena žádná mapa klávesnice.", "No keymap is loaded.");
         return false;
     }
     g_hook.map = xkb_keymap_ref(map);
     g_hook.state = xkb_state_new(g_hook.map);
     if (!g_hook.state) {
         releaseHookState();
-        error = QStringLiteral("Nepodařilo se vytvořit stav XKB.");
+        error = L("Nepodařilo se vytvořit stav XKB.",
+            "The XKB state could not be created.");
         return false;
     }
     if (composeTable)
@@ -669,7 +677,8 @@ bool WindowsHookController::start(xkb_keymap *map, xkb_compose_table *composeTab
     if (!threadId_) {
         thread_.join();
         releaseHookState();
-        error = QStringLiteral("Nepodařilo se zaregistrovat globální háček klávesnice ve Windows.");
+        error = L("Nepodařilo se zaregistrovat globální háček klávesnice ve Windows.",
+            "The global keyboard hook could not be registered in Windows.");
         return false;
     }
     return true;
@@ -754,12 +763,18 @@ enum AdminResult : DWORD {
 QString adminError(DWORD code)
 {
     switch (code) {
-    case AdminForeignLayout: return QStringLiteral("Rozložení nenainstaloval Cachy Keyboard.");
-    case AdminBadFiles: return QStringLiteral("Soubory rozložení se mezitím změnily nebo je nelze přečíst.");
-    case AdminWriteFailed: return QStringLiteral("Rozložení nelze zapsat do systémové složky Windows.");
-    case AdminRegistryFailed: return QStringLiteral("Rozložení nelze zapsat do registru.");
-    case AdminNoLayoutId: return QStringLiteral("Pro rozložení není volné číslo Layout Id.");
-    default: return QStringLiteral("Instalace jako správce selhala.");
+    case AdminForeignLayout: return L("Rozložení nenainstaloval Iaho Keyboard Tool.",
+        "The layout was not installed by Iaho Keyboard Tool.");
+    case AdminBadFiles: return L("Soubory rozložení se mezitím změnily nebo je nelze přečíst.",
+        "The layout files changed in the meantime or cannot be read.");
+    case AdminWriteFailed: return L("Rozložení nelze zapsat do systémové složky Windows.",
+        "The layout cannot be written to the Windows system folder.");
+    case AdminRegistryFailed: return L("Rozložení nelze zapsat do registru.",
+        "The layout cannot be written to the registry.");
+    case AdminNoLayoutId: return L("Pro rozložení není volné číslo Layout Id.",
+        "There is no free Layout Id for the layout.");
+    default: return L("Instalace jako správce selhala.",
+        "The installation as administrator failed.");
     }
 }
 
@@ -786,8 +801,10 @@ bool runElevated(const QStringList &arguments, QString &error)
     info.lpParameters = reinterpret_cast<LPCWSTR>(parameters.utf16());
     info.nShow = SW_HIDE;
     if (!ShellExecuteExW(&info) || !info.hProcess) {
-        error = GetLastError() == ERROR_CANCELLED ? QStringLiteral("Správcovská oprávnění nebyla udělena.")
-                                                  : QStringLiteral("Nepodařilo se spustit instalaci jako správce.");
+        error = GetLastError() == ERROR_CANCELLED ? L("Správcovská oprávnění nebyla udělena.",
+            "Administrator rights were not granted.")
+                                                  : L("Nepodařilo se spustit instalaci jako správce.",
+                                                      "The installation as administrator could not be started.");
         return false;
     }
     WaitForSingleObject(info.hProcess, INFINITE);
@@ -931,7 +948,8 @@ bool installWindowsLayout(const LayoutDlls &dlls, const QString &name, quint16 l
     QTemporaryDir directory;
     if (!validKlid(klid) || !directory.isValid() || !writeFile(directory.filePath("native.dll"), dlls.native)
         || !writeFile(directory.filePath("wow64.dll"), dlls.wow64)) {
-        error = QStringLiteral("Soubory rozložení nelze připravit.");
+        error = L("Soubory rozložení nelze připravit.",
+            "The layout files cannot be prepared.");
         return false;
     }
     const auto previous = loadedLayout(klid);
@@ -944,7 +962,8 @@ bool installWindowsLayout(const LayoutDlls &dlls, const QString &name, quint16 l
         UnloadKeyboardLayout(previous);
     const bool listed = installLayoutOrTip(klid, 0);
     if (!LoadKeyboardLayoutW(reinterpret_cast<LPCWSTR>(klid.utf16()), 0) || !listed) {
-        error = QStringLiteral("Rozložení je nainstalované, ale nepodařilo se ho přidat do seznamu vstupních metod.");
+        error = L("Rozložení je nainstalované, ale nepodařilo se ho přidat do seznamu vstupních metod.",
+            "The layout is installed, but it could not be added to the input method list.");
         return false;
     }
     return true;

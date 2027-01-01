@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Cachy Keyboard
+Name=Iaho Keyboard Tool
 Comment=Edit XKB keyboard layouts
 Comment[cs]=Editor rozložení klávesnice XKB
-Exec=cachy-keyboard
-Icon=cachy-keyboard
+Exec=iaho-keyboard-tool
+Icon=iaho-keyboard-tool
 Terminal=false
 Categories=Settings;

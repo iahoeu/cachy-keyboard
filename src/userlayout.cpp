@@ -1,4 +1,5 @@
 #include "userlayout.h"
+#include "language.h"
 
 #include <QDir>
 #include <QDomDocument>
@@ -36,7 +37,8 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
     if (name.trimmed().isEmpty() || name.contains(QRegularExpression("[\\x00-\\x1f]"))
         || !identifier.match(base.name).hasMatch()
         || (!base.variant.isEmpty() && !identifier.match(base.variant).hasMatch()))
-        return QStringLiteral("Neplatný název rozložení nebo zdrojové varianty.");
+        return L("Neplatný název rozložení nebo zdrojové varianty.",
+            "Invalid name of the layout or the source variant.");
 
     const auto xdgConfig = qEnvironmentVariable("XDG_CONFIG_HOME");
     const auto configRoot = xdgConfig.isEmpty()
@@ -44,10 +46,12 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
         : xdgConfig;
     const QDir root(configRoot + "/xkb");
     if (!root.mkpath("symbols") || !root.mkpath("rules"))
-        return QStringLiteral("Adresář uživatelských rozložení nelze vytvořit.");
+        return L("Adresář uživatelských rozložení nelze vytvořit.",
+            "The user layout directory cannot be created.");
     QLockFile lock(root.filePath(".cachy-keyboard.lock"));
     if (!lock.tryLock())
-        return QStringLiteral("Uživatelský katalog rozložení je právě používán.");
+        return L("Uživatelský katalog rozložení je právě používán.",
+            "The user layout catalog is in use.");
 
     const auto id = "cachy_" + QUuid::createUuid().toString(QUuid::Id128).left(12);
     auto escapedName = name.trimmed().toUtf8();
@@ -58,20 +62,23 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
     const auto expected = changes.isEmpty() ? KeymapPtr(xkb_keymap_ref(map.base())) : map.compile(changes);
     KeyboardMap reference;
     if (!expected || (map.imported() && (!reference.load(base, model, options) || !reloadAsText(reference))))
-        return QStringLiteral("Zdroj rozložení nelze vytvořit.");
+        return L("Zdroj rozložení nelze vytvořit.",
+            "The layout source cannot be created.");
     const auto preamble = "    include \"" + include + "\"\n"
                           "    name[Group1] = \"" + escapedName + "\";\n";
     const auto symbols = map.imported() ? differingSymbols(expected.get(), reference.base(), preamble)
                                         : map.symbolsSource(changes, preamble);
     if (symbols.isEmpty())
-        return QStringLiteral("Zdroj rozložení nelze vytvořit.");
+        return L("Zdroj rozložení nelze vytvořit.",
+            "The layout source cannot be created.");
 
     QDomDocument registry;
     QFile registryFile(root.filePath("rules/evdev.xml"));
     if (registryFile.exists()) {
         if (!registryFile.open(QIODevice::ReadOnly) || !registry.setContent(&registryFile)
             || registry.documentElement().tagName() != "xkbConfigRegistry")
-            return QStringLiteral("Stávající uživatelský katalog XKB nelze načíst.");
+            return L("Stávající uživatelský katalog XKB nelze načíst.",
+                "The existing user XKB catalog cannot be read.");
         registryFile.close();
     } else {
         registry.appendChild(registry.createElement("xkbConfigRegistry"));
@@ -126,32 +133,38 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
         return restored;
     };
     const auto saveFailure = [&](const QString &reason) {
-        return rollbackTypes() ? reason : reason + QStringLiteral(" Původní pravidla XKB se nepodařilo obnovit.");
+        return rollbackTypes() ? reason : reason + L(" Původní pravidla XKB se nepodařilo obnovit.",
+            " The original XKB rules could not be restored.");
     };
     if (!definitions.isEmpty()) {
         if (!root.mkpath("types") || !readExisting(rulesPath, oldRules) || !readExisting(typesPath, oldTypes))
-            return QStringLiteral("Uživatelská pravidla XKB nelze načíst.");
+            return L("Uživatelská pravidla XKB nelze načíst.",
+                "The user XKB rules cannot be read.");
         const QByteArray prefix = "default xkb_types \"cachy_keyboard\" {\n";
         if (!oldTypes.isNull() && (!oldTypes.startsWith(prefix) || !oldTypes.endsWith("};\n")))
-            return QStringLiteral("Soubor vlastních typů XKB má neznámý formát.");
+            return L("Soubor vlastních typů XKB má neznámý formát.",
+                "The custom XKB types file has an unknown format.");
         const auto types = oldTypes.isNull() ? prefix : oldTypes.chopped(3);
         if (!types.contains(definitions)) {
             wroteTypes = writeFile(typesPath, types + definitions + "};\n");
             if (!wroteTypes)
-                return QStringLiteral("Vlastní typy XKB nelze uložit.");
+                return L("Vlastní typy XKB nelze uložit.",
+                    "The custom XKB types cannot be saved.");
         }
         const QByteArray rule = "! model = types\n  * = +cachy_keyboard_types\n";
         if (!oldRules.contains(rule)) {
             const QByteArray rules = oldRules.isNull() ? QByteArray("! include %S/evdev\n") : oldRules;
             wroteRules = writeFile(rulesPath, rules + "\n" + rule);
             if (!wroteRules)
-                return saveFailure(QStringLiteral("Uživatelská pravidla XKB nelze uložit."));
+                return saveFailure(L("Uživatelská pravidla XKB nelze uložit.",
+                    "The user XKB rules cannot be saved."));
         }
     }
 
     const auto symbolsPath = root.filePath("symbols/" + id);
     if (!writeFile(symbolsPath, symbols))
-        return saveFailure(QStringLiteral("Soubor symbolů XKB nelze uložit."));
+        return saveFailure(L("Soubor symbolů XKB nelze uložit.",
+            "The XKB symbols file cannot be saved."));
 
     KeyboardMap check;
     QStringList overridden;
@@ -176,11 +189,13 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
     };
     if (!matches()) {
         QFile::remove(symbolsPath);
-        return saveFailure(QStringLiteral("Uložená mapa neodpovídá náhledu XKB."));
+        return saveFailure(L("Uložená mapa neodpovídá náhledu XKB.",
+            "The saved keymap does not match the XKB preview."));
     }
     if (!writeFile(registryFile.fileName(), registry.toByteArray())) {
         QFile::remove(symbolsPath);
-        return saveFailure(QStringLiteral("Uživatelský katalog XKB nelze uložit."));
+        return saveFailure(L("Uživatelský katalog XKB nelze uložit.",
+            "The user XKB catalog cannot be saved."));
     }
     saved = candidate;
     if (systemKeys)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(CachyKeyboard VERSION 0.2.0 LANGUAGES CXX)
+project(CachyKeyboard VERSION 0.2.1 LANGUAGES CXX)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Xml)
 if(NOT WIN32)

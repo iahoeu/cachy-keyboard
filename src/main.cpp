@@ -785,7 +785,9 @@ private:
                     button->setTheme(&theme_);
                     const bool isShift = (name == "LFSH" || name == "RTSH");
                     const bool isAltGr = (name == "RALT");
-                    if (isShift || isAltGr) {
+                    if (name == "CAPS") {
+                        button->setToolTip("CAPS — klik: přepnout Caps Lock · pravý klik: upravit klávesu");
+                    } else if (isShift || isAltGr) {
                         button->setToolTip(QString::fromLatin1(name)
                                            + " — klik: přepnout vrstvu · pravý klik: upravit klávesu");
                     } else {
@@ -801,6 +803,12 @@ private:
                         }
                         if (isAltGr) {
                             setPreviewLayer(previewLayer_ ^ 2);
+                            return;
+                        }
+                        if (name == "CAPS" && previewState_
+                            && isCapsLockKey(currentMap(), xkb_keymap_key_by_name(currentMap(), "CAPS"))) {
+                            toggleCapsLock(previewState_.get());
+                            refreshKeyLabels();
                             return;
                         }
                         selectKeyByName(name);
@@ -1059,8 +1067,11 @@ private:
 
     void syncPreviewState()
     {
+        const bool capsLock = previewState_ && capsLockActive(previewState_.get());
         previewState_.reset(currentMap() ? xkb_state_new(currentMap()) : nullptr);
         if (previewState_) {
+            if (capsLock)
+                toggleCapsLock(previewState_.get());
             for (const auto code : pressedKeys_)
                 xkb_state_update_key(previewState_.get(), code, XKB_KEY_DOWN);
         }
@@ -1108,14 +1119,19 @@ private:
         const bool layerShift = (layer & 1) != 0;
         const bool layerAltGr = (layer & 2) != 0;
 
-        // Build a display state reflecting physical keys or the selected preview layer.
+        const bool capsLock = previewState_ && capsLockActive(previewState_.get());
+
+        // Build a display state reflecting Caps Lock and physical keys or the selected preview layer.
         std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> displayState(
             map ? xkb_state_new(map) : nullptr, xkb_state_unref);
         if (displayState) {
+            const auto capsIdx = xkb_keymap_mod_get_index(map, XKB_MOD_NAME_CAPS);
+            const xkb_mod_mask_t locked = capsLock ? xkb_mod_mask_t{1} << capsIdx : 0;
             if (!pressedKeys_.isEmpty()) {
-                for (const auto code : pressedKeys_)
-                    xkb_state_update_key(displayState.get(), code, XKB_KEY_DOWN);
-            } else if (layer != 0) {
+                const auto held = xkb_state_serialize_mods(previewState_.get(), XKB_STATE_MODS_DEPRESSED);
+                const auto latched = xkb_state_serialize_mods(previewState_.get(), XKB_STATE_MODS_LATCHED);
+                xkb_state_update_mask(displayState.get(), held, latched, locked, 0, 0, 0);
+            } else {
                 xkb_mod_mask_t mask = 0;
                 const auto shiftIdx = xkb_keymap_mod_get_index(map, XKB_MOD_NAME_SHIFT);
                 const auto altGrIdx = xkb_keymap_mod_get_index(map, "Mod5");
@@ -1123,7 +1139,7 @@ private:
                     mask |= xkb_mod_mask_t{1} << shiftIdx;
                 if (layerAltGr && altGrIdx != XKB_MOD_INVALID)
                     mask |= xkb_mod_mask_t{1} << altGrIdx;
-                xkb_state_update_mask(displayState.get(), mask, 0, 0, 0, 0, 0);
+                xkb_state_update_mask(displayState.get(), mask, 0, locked, 0, 0, 0);
             }
         }
 
@@ -1164,7 +1180,7 @@ private:
 
             const bool isShiftKey = (keyName == "LFSH" || keyName == "RTSH");
             const bool isAltGrKey = (keyName == "RALT");
-            const bool held = pressedKeys_.contains(code)
+            const bool held = (enabled && isCapsLockKey(map, code)) ? capsLock : pressedKeys_.contains(code)
                 || (pressedKeys_.isEmpty() && ((isShiftKey && layerShift) || (isAltGrKey && layerAltGr)));
             const bool selected = (keyName == selectedKey);
             const bool dirty = changes_.contains(keyName);

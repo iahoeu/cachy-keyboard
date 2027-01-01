@@ -170,6 +170,17 @@ int main()
         CHECK(!xkb_state_mod_name_is_active(held.get(), "Shift", XKB_STATE_MODS_EFFECTIVE));
     }
 
+    {
+        // Caps Lock stays on after its key is released, until the next press.
+        const std::unique_ptr<xkb_state, decltype(&xkb_state_unref)> caps(xkb_state_new(map.base()), xkb_state_unref);
+        const auto letter = xkb_keymap_key_by_name(map.base(), "AC01");
+        CHECK(!capsLockActive(caps.get()));
+        toggleCapsLock(caps.get());
+        CHECK(capsLockActive(caps.get()) && xkb_state_key_get_one_sym(caps.get(), letter) == XKB_KEY_A);
+        toggleCapsLock(caps.get());
+        CHECK(!capsLockActive(caps.get()) && xkb_state_key_get_one_sym(caps.get(), letter) == XKB_KEY_a);
+    }
+
     const Layout source{"cz", "qwerty", {}};
     CHECK(map.load(source, "pc105", {}));
     KeyboardMap::Changes advanced;

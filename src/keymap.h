@@ -27,6 +27,10 @@ using KeymapPtr = std::unique_ptr<xkb_keymap, KeymapDeleter>;
 
 QList<Layout> installedLayouts();
 QList<Level> keyLevels(xkb_keymap *map, const QByteArray &key);
+bool isCapsLockKey(xkb_keymap *map, xkb_keycode_t code);
+bool capsLockActive(xkb_state *state);
+// Presses and releases the Caps Lock key of the map, if it has one.
+void toggleCapsLock(xkb_state *state);
 QByteArray symbolName(xkb_keysym_t symbol);
 QString symbolLabel(xkb_keysym_t symbol);
 // Symbols of a complete map that differ from the reference map, as one symbols section.

@@ -85,8 +85,9 @@ znak nebo název symbolu XKB a potvrď ho klávesou Enter nebo přechodem jinam.
 Prázdná hodnota znamená bez výstupu. Upravené klávesy mají barevnou tečku.
 Tlačítko **↺** vrátí vybranou klávesu, **⋯ → Vrátit všechny změny** celé
 rozložení. Vrstvu zobrazenou na klávesách přepínají tlačítka nad klávesnicí
-nebo klik na Shift a AltGr. Samotný Shift nebo AltGr vybereš k úpravě pravým
-tlačítkem myši. Když je editor aktivní, držené klávesy se zvýrazní a popisky se
+nebo klik na Shift a AltGr. Caps Lock se přepíná klikem i stiskem a zůstane
+zapnutý do dalšího stisku. Samotný Shift, AltGr nebo Caps Lock vybereš k úpravě
+pravým tlačítkem myši. Když je editor aktivní, držené klávesy se zvýrazní a popisky se
 přepočítají podle modifikátorů v právě otevřené mapě. Pro vyzkoušení mrtvé klávesy stiskni **▶** u její úrovně, pak vyber
 další klávesu a stejným tlačítkem zkus její úroveň. **Soubor → Exportovat mapu
 XKB** uloží kompletní mapu do souboru `.xkb`, **Exportovat pro Windows (.klc)**

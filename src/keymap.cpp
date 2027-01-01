@@ -324,6 +324,29 @@ bool KeyboardMap::removeCombination(Changes &changes, const QByteArray &key, int
     return true;
 }
 
+bool isCapsLockKey(xkb_keymap *map, xkb_keycode_t code)
+{
+    const xkb_keysym_t *symbols = nullptr;
+    return xkb_keymap_key_get_syms_by_level(map, code, 0, 0, &symbols) == 1 && symbols[0] == XKB_KEY_Caps_Lock;
+}
+
+bool capsLockActive(xkb_state *state)
+{
+    return xkb_state_mod_name_is_active(state, XKB_MOD_NAME_CAPS, XKB_STATE_MODS_LOCKED) > 0;
+}
+
+void toggleCapsLock(xkb_state *state)
+{
+    auto *map = xkb_state_get_keymap(state);
+    for (auto code = xkb_keymap_min_keycode(map); code <= xkb_keymap_max_keycode(map); ++code) {
+        if (isCapsLockKey(map, code)) {
+            xkb_state_update_key(state, code, XKB_KEY_DOWN);
+            xkb_state_update_key(state, code, XKB_KEY_UP);
+            return;
+        }
+    }
+}
+
 bool KeyboardMap::assignModifier(Changes &changes, const QByteArray &key, const QByteArray &role) const
 {
     if (!base_ || !modifierRoles.contains(role) || keyLevels(base_.get(), key).isEmpty())

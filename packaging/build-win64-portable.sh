@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -lt 2 ]]; then
+    echo "Usage: bash packaging/build-win64-portable.sh /path/to/win-build-directory /path/to/output-directory" >&2
+    exit 2
+fi
+
+build_dir=$(realpath -m "$1")
+out_dir=$(realpath -m "$2")
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+prefix=${MINGW_PREFIX:-/ucrt64}
+
+app_version=$(sed -n 's/^project(CachyKeyboard VERSION \([^ ]*\).*/\1/p' "$source_dir/CMakeLists.txt")
+if [[ -z "$app_version" ]]; then
+    echo "Could not determine project version from CMakeLists.txt." >&2
+    exit 1
+fi
+
+export CFLAGS="-march=x86-64 -mtune=generic" CXXFLAGS="-march=x86-64 -mtune=generic"
+cmake -S "$source_dir" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build_dir" --parallel
+
+export XLOCALEDIR="$prefix/share/X11/locale"
+ctest --test-dir "$build_dir" --output-on-failure
+
+stage_dir="$out_dir/CachyKeyboard-${app_version}-win64-portable"
+rm -rf "$stage_dir"
+mkdir -p "$stage_dir/share/X11"
+
+cp "$build_dir/cachy-keyboard.exe" "$source_dir/LICENSE" "$stage_dir/"
+cp -r "$prefix/share/X11/xkb" "$prefix/share/X11/locale" "$stage_dir/share/X11/"
+find "$stage_dir/share/X11/locale" -name Compose -exec sed -i 's|/usr/share/X11/locale/|%S/|g' {} +
+
+windeployqt=$(command -v windeployqt6 || command -v windeployqt-qt6 || command -v windeployqt)
+"$windeployqt" --no-translations --no-opengl-sw --no-system-d3d-compiler "$stage_dir/cachy-keyboard.exe"
+
+# Copy transitive runtime DLLs from MSYS2 prefix (xkbcommon, libxml2, libstdc++, icu, etc.).
+while IFS= read -r dll; do
+    cp -n "$dll" "$stage_dir/"
+done < <(
+    find "$stage_dir" -type f \( -name '*.exe' -o -name '*.dll' \) -print0 \
+        | xargs -0 ldd \
+        | awk -v p="$prefix/bin/" '$3 ~ "^" p { print $3 }' \
+        | sort -u
+)
+
+echo "Portable Windows bundle staged at: $stage_dir"

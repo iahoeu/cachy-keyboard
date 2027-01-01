@@ -56,6 +56,8 @@ public:
     KeymapPtr compile(const Changes &changes) const;
     bool assignCombination(Changes &changes, const QByteArray &key, xkb_mod_mask_t mask,
                            const QList<xkb_keysym_t> &symbols) const;
+    // Removes the custom combination shown as the given level of the key.
+    bool removeCombination(Changes &changes, const QByteArray &key, int level) const;
     bool assignModifier(Changes &changes, const QByteArray &key, const QByteArray &role) const;
     QByteArray typeDefinitions(const Changes &changes) const;
     QByteArray symbolsSource(const Changes &changes, const QByteArray &preamble) const;

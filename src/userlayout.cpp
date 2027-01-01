@@ -38,7 +38,11 @@ QString saveUserLayout(const KeyboardMap &map, const KeyboardMap::Changes &chang
         || (!base.variant.isEmpty() && !identifier.match(base.variant).hasMatch()))
         return QStringLiteral("Neplatný název rozložení nebo zdrojové varianty.");
 
-    const QDir root(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/xkb");
+    const auto xdgConfig = qEnvironmentVariable("XDG_CONFIG_HOME");
+    const auto configRoot = xdgConfig.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+        : xdgConfig;
+    const QDir root(configRoot + "/xkb");
     if (!root.mkpath("symbols") || !root.mkpath("rules"))
         return QStringLiteral("Adresář uživatelských rozložení nelze vytvořit.");
     QLockFile lock(root.filePath(".cachy-keyboard.lock"));

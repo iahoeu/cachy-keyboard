@@ -296,6 +296,34 @@ bool KeyboardMap::assignCombination(Changes &changes, const QByteArray &key, xkb
     return true;
 }
 
+bool KeyboardMap::removeCombination(Changes &changes, const QByteArray &key, int level) const
+{
+    const auto item = changes.find(key);
+    if (!base_ || item == changes.end())
+        return false;
+    auto &edit = item.value();
+    const auto mask = edit.combinations.key(level, 0);
+    if (!mask)
+        return false;
+    edit.combinations.remove(mask);
+    edit.levels.removeAt(level);
+    for (auto &index : edit.combinations) {
+        if (index > level)
+            --index;
+    }
+    if (edit.combinations.isEmpty()) {
+        // Without a custom type the key returns to the base levels and their modifiers.
+        const auto original = keyLevels(base_.get(), key);
+        if (original.size() != edit.levels.size())
+            return false;
+        for (int i = 0; i < original.size(); ++i)
+            edit.levels[i].modifiers = original[i].modifiers;
+        if (edit.levels == original)
+            changes.erase(item);
+    }
+    return true;
+}
+
 bool KeyboardMap::assignModifier(Changes &changes, const QByteArray &key, const QByteArray &role) const
 {
     if (!base_ || !modifierRoles.contains(role) || keyLevels(base_.get(), key).isEmpty())
@@ -361,14 +389,19 @@ QByteArray KeyboardMap::symbolEdits(const Changes &changes) const
         }
         source += "symbols[Group1] = [";
         QList<QByteArray> levels;
-        for (const auto &level : item->levels) {
+        const auto original = keyLevels(base_.get(), item.key());
+        for (int i = 0; i < item->levels.size(); ++i) {
             QList<QByteArray> names;
-            for (auto symbol : level.symbols)
+            for (auto symbol : item->levels[i].symbols)
                 names.append(symbolName(symbol));
+            // NoSymbol keeps the base symbol on override, so only a level that was empty can stay NoSymbol.
+            const bool wasEmpty = i >= original.size() || original[i].symbols.isEmpty();
             if (names.size() > 1)
                 levels.append("{" + names.join(", ") + "}");
+            else if (names.isEmpty())
+                levels.append(wasEmpty ? QByteArray("NoSymbol") : QByteArray("VoidSymbol"));
             else
-                levels.append(names.isEmpty() ? QByteArray("VoidSymbol") : names.front());
+                levels.append(names.front());
         }
         source += levels.join(", ") + "] };\n";
     }

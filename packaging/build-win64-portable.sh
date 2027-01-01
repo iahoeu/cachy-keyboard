@@ -45,4 +45,27 @@ done < <(
         | sort -u
 )
 
+# Add the licenses of every bundled MSYS2 package. XKB data and libraries can come from outside pacman,
+# so their licenses are stored in the repository.
+mkdir -p "$stage_dir/licenses"
+cp -r "$source_dir/packaging/licenses-win64/." "$stage_dir/licenses/"
+find "$prefix/bin" "$prefix/share/qt6/plugins" -name '*.dll' \
+    | grep -F -f <(find "$stage_dir" -name '*.dll' -printf '/%f\n') > "$build_dir/bundled-dlls"
+mapfile -t packages < <(xargs pacman -Qqo < "$build_dir/bundled-dlls" 2>/dev/null | sort -u)
+pacman -Ql "${packages[@]}" > "$build_dir/package-files"
+for package in "${packages[@]}"; do
+    target="$stage_dir/licenses/${package#mingw-w64-ucrt-x86_64-}"
+    mapfile -t files < <(awk -v p="$package" '$1 == p { sub(/^[^ ]+ /, ""); print }' "$build_dir/package-files" \
+        | grep -E '/licenses/.*[^/]$|/LICENSE$' | sort -u)
+    if [[ ${#files[@]} == 0 ]]; then
+        echo "No license found for $package." >&2
+        exit 1
+    fi
+    for file in "${files[@]}"; do
+        relative=${file#*/licenses/*/}
+        [[ $relative != "$file" ]] || relative=$(basename "$file")
+        install -Dm644 "$file" "$target/$relative"
+    done
+done
+
 echo "Portable Windows bundle staged at: $stage_dir"

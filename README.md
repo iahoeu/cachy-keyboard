@@ -2,10 +2,11 @@
 
 ## Co to dělá
 
-Grafický editor místních rozložení XKB pro CachyOS s KDE Plasma a Waylandem.
-První verze zobrazuje rozložení z katalogu XKB a z nastavení Plasmy, upravuje
-existující úrovně kláves a umí vyzkoušet mrtvé klávesy. [Plán](docs/plan.md)
-popisuje další kroky včetně aktivace rozložení v KDE a distribuce AppImage.
+Grafický editor rozložení klávesnice XKB pro CachyOS s KDE Plasma a Waylandem,
+v portable verzi i pro Windows. Zobrazí rozložení ze systému, upraví výstupy
+kláves, kombinace a role modifikátorů, vyzkouší mrtvé klávesy a Compose
+a výsledek nastaví v KDE nebo nainstaluje do Windows. Rozhraní je česky
+a anglicky.
 
 Projekt se do verze 0.2.1 jmenoval Cachy Keyboard. Uložená rozložení, pravidla
 Compose i nastavení zůstávají po přechodu zachované.
@@ -62,7 +63,7 @@ Volba `--update-info` vloží do AppImage metadata pro aktualizaci a vedle
 balíčku vygeneruje odpovídající soubor `.zsync` pro AppImageLauncher /
 AppImageUpdate.
 
-Pro vydání s přibalenými knihovnami Qt v soukromém repozitáři Gitea spusť
+Pro AppImage s přibalenými knihovnami Qt spusť
 skript bez `--system-libraries`:
 
 ```sh
@@ -226,6 +227,10 @@ instalace rozložení do Windows.
   Source File*, *Project → Build DLL and Setup Package* a spuštění
   vytvořeného `setup.exe`.
 
+Stáhni `IahoKeyboardTool-VERZE-win64-portable.zip` ze stránky
+[vydání na GitHubu](https://github.com/iahoeu/iaho-keyboard-tool/releases),
+rozbal ho do složky, kam smíš zapisovat, a spusť `iaho-keyboard-tool.exe`.
+
 Sestavení portable složky v prostředí MSYS2 UCRT64 (vyžaduje `qt6-base`,
 `libxkbcommon`, `xkeyboard-config`/`locale`, `cmake`, `ninja`, `gcc`):
 
@@ -237,3 +242,5 @@ bash packaging/build-win64-portable.sh /tmp/iaho-keyboard-tool-build /vystupni/a
 
 Vlastní kód Iaho Keyboard Tool je pod [licencí MIT](LICENSE). Systémové
 knihovny se řídí vlastními licencemi.
+Texty licencí knihoven přibalených k verzi pro Windows jsou ve složce `licenses`
+vedle programu. Qt je pod LGPL 3.
